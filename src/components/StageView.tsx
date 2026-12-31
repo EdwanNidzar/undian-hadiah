@@ -459,6 +459,7 @@ export function StageView({
 
   const bgStyle: React.CSSProperties = settings.customBgImageDataUrl
     ? {
+        backgroundColor: '#ffffff',
         backgroundImage: settings.customBgDimOverlay
           ? `linear-gradient(135deg, rgba(0,0,0,0.28), rgba(0,0,0,0.45)), url(${settings.customBgImageDataUrl})`
           : `url(${settings.customBgImageDataUrl})`,
@@ -480,41 +481,77 @@ export function StageView({
   const digitLength = displayNumber.length;
   const numberSizeClass = isVideotron
     ? digitLength <= 3
-      ? 'text-[14.5rem]'
+      ? 'text-[13rem]'
       : digitLength <= 5
-        ? 'text-[11rem]'
+        ? 'text-[9.5rem]'
         : digitLength <= 8
-          ? 'text-[7.8rem]'
-          : 'text-[5.5rem]'
+          ? 'text-[6.8rem]'
+          : 'text-[4.8rem]'
     : digitLength <= 3
-      ? 'text-[clamp(4.6rem,12.5vw,10.8rem)]'
+      ? 'text-[clamp(4rem,10.5vw,9.5rem)]'
       : digitLength <= 5
-        ? 'text-[clamp(3.8rem,9.8vw,8.2rem)]'
+        ? 'text-[clamp(3.2rem,8vw,7rem)]'
         : digitLength <= 8
-          ? 'text-[clamp(2.8rem,6.8vw,5.8rem)]'
-          : 'text-[clamp(2rem,4.8vw,4.2rem)]';
+          ? 'text-[clamp(2.4rem,5.5vw,5rem)]'
+          : 'text-[clamp(1.8rem,4vw,3.6rem)]';
 
   const cardStyleType = settings.stageCardStyle ?? 'solid';
   const cardScaleFactor = (settings.stageCardScale ?? 100) / 100;
   const cardOffsetY = settings.stageCardOffsetY ?? 0;
+  const hasFrameOverlay = Boolean(settings.customFrameOverlayDataUrl);
+  const titleSize = settings.eventTitleSize || 44;
+  const titleStyle = settings.eventTitleStyle ?? 'pill-dark';
+
+  const titleWrapperClass =
+    titleStyle === 'pill-dark'
+      ? `rounded-full border border-slate-900/15 bg-slate-900 text-white shadow-md ${
+          isVideotron ? 'gap-5 px-10 py-3.5' : 'gap-2.5 px-5 py-1.5'
+        }`
+      : titleStyle === 'pill-accent'
+        ? `rounded-full text-white shadow-md ${
+            isVideotron ? 'gap-5 px-10 py-3.5' : 'gap-2.5 px-5 py-1.5'
+          }`
+        : titleStyle === 'plain-dark'
+          ? `bg-transparent border-transparent text-slate-900 ${
+              isVideotron ? 'gap-5 px-4 py-1' : 'gap-2.5 px-2 py-0.5'
+            }`
+          : `bg-transparent border-transparent text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.45)] ${
+              isVideotron ? 'gap-5 px-4 py-1' : 'gap-2.5 px-2 py-0.5'
+            }`;
+
+  const sparkleColorStyle: React.CSSProperties =
+    titleStyle === 'plain-dark'
+      ? { color: theme.accent }
+      : titleStyle === 'pill-accent'
+        ? { color: '#fde68a' }
+        : { color: '#fcd34d' };
+
+  const sparklePx = Math.round(titleSize * 0.62);
 
   const mainCardClass = isVideotron
-    ? 'relative z-10 flex flex-row overflow-hidden rounded-[36px]'
-    : 'relative z-10 flex w-[94vw] max-w-[1520px] flex-col overflow-hidden rounded-[28px] lg:flex-row';
+    ? `relative z-10 flex flex-row overflow-hidden ${hasFrameOverlay ? 'rounded-none' : 'rounded-[36px]'}`
+    : `relative z-10 flex w-[94vw] max-w-[1520px] flex-col overflow-hidden lg:flex-row ${hasFrameOverlay ? 'rounded-none' : 'rounded-[28px]'}`;
 
   const mainCardSurfaceClass =
     cardStyleType === 'solid'
-      ? 'shadow-[0_28px_80px_rgba(0,0,0,0.42)] ring-1 ring-white/40'
+      ? hasFrameOverlay
+        ? 'shadow-none ring-0'
+        : 'shadow-[0_28px_80px_rgba(0,0,0,0.42)] ring-1 ring-white/40'
       : cardStyleType === 'glass'
         ? 'shadow-[0_24px_70px_rgba(0,0,0,0.28)] ring-1 ring-white/65'
         : 'shadow-none ring-0';
 
   const mainCardStyle: React.CSSProperties = {
     ...(isVideotron
-      ? {
-          width: '1640px',
-          height: settings.showEventTitle ? '980px' : '1060px',
-        }
+      ? hasFrameOverlay
+        ? {
+            width: '1644px',
+            height: '1024px',
+          }
+        : {
+            width: '1640px',
+            height: '1020px',
+          }
       : {
           height: settings.showEventTitle
             ? 'min(860px, calc(100vh - 108px))'
@@ -627,31 +664,46 @@ export function StageView({
           <div
             className={
               isVideotron
-                ? 'relative z-10 mb-6 flex w-[1640px] items-center justify-center px-8'
-                : 'relative z-10 mb-3 flex w-full max-w-[1520px] items-center justify-center px-6 md:mb-4'
+                ? 'pointer-events-none absolute top-[22px] right-0 left-0 z-30 flex h-[188px] items-center justify-center px-16'
+                : 'relative z-30 mb-3 flex w-full max-w-[1520px] items-center justify-center px-6 md:mb-4'
             }
           >
             <div
-              className={`inline-flex items-center rounded-full border border-white/20 bg-black/25 text-center backdrop-blur-md shadow-sm ${
-                isVideotron ? 'gap-4 px-9 py-3' : 'gap-2.5 px-5 py-1.5'
-              }`}
+              className={`inline-flex max-w-full items-center text-center ${titleWrapperClass}`}
+              style={
+                titleStyle === 'pill-accent'
+                  ? { backgroundColor: theme.accent }
+                  : undefined
+              }
             >
               <Sparkles
-                className={`shrink-0 text-amber-300 ${
-                  isVideotron ? 'h-5 w-5' : 'h-3.5 w-3.5'
-                }`}
+                className="shrink-0"
+                style={
+                  isVideotron
+                    ? { ...sparkleColorStyle, width: sparklePx, height: sparklePx }
+                    : { ...sparkleColorStyle, width: 16, height: 16 }
+                }
               />
               <span
-                className={`font-extrabold tracking-[0.22em] text-white uppercase ${
-                  isVideotron ? 'text-2xl' : 'text-xs sm:text-sm md:text-base'
-                }`}
+                className="font-stage truncate font-normal tracking-[0.08em] uppercase"
+                style={
+                  isVideotron
+                    ? { fontSize: `${titleSize}px`, lineHeight: 1.15 }
+                    : {
+                        fontSize: `clamp(0.95rem, 2.2vw, ${Math.round(titleSize * 0.72)}px)`,
+                        lineHeight: 1.15,
+                      }
+                }
               >
                 {settings.eventTitle}
               </span>
               <Sparkles
-                className={`shrink-0 text-amber-300 ${
-                  isVideotron ? 'h-5 w-5' : 'h-3.5 w-3.5'
-                }`}
+                className="shrink-0"
+                style={
+                  isVideotron
+                    ? { ...sparkleColorStyle, width: sparklePx, height: sparklePx }
+                    : { ...sparkleColorStyle, width: 16, height: 16 }
+                }
               />
             </div>
           </div>
@@ -660,7 +712,7 @@ export function StageView({
         {/* Main 2-Column Stage Display Card */}
         <main className={`${mainCardClass} ${mainCardSurfaceClass}`} style={mainCardStyle}>
           {/* Subtle decorative outer frame highlight matching stage LED */}
-          {cardStyleType === 'solid' && (
+          {cardStyleType === 'solid' && !hasFrameOverlay && (
             <div
               className={`pointer-events-none absolute inset-0 ${
                 isVideotron ? 'rounded-[36px]' : 'rounded-[28px]'
@@ -704,7 +756,7 @@ export function StageView({
                     style={{ backgroundColor: theme.accent }}
                   />
                   <span
-                    className={`font-extrabold tracking-[0.18em] text-slate-700 uppercase ${
+                    className={`font-stage font-normal tracking-[0.1em] text-slate-700 uppercase ${
                       isVideotron ? 'text-lg' : 'text-xs'
                     }`}
                   >
@@ -717,10 +769,10 @@ export function StageView({
             {/* Prize Name & Unit Status */}
             <div className="mt-1 flex w-full flex-col items-center text-center">
               <h1
-                className={`line-clamp-2 leading-tight font-black tracking-tight text-slate-900 ${
+                className={`font-stage line-clamp-2 leading-tight font-normal tracking-tight text-slate-900 ${
                   isVideotron
-                    ? 'text-[3.1rem]'
-                    : 'text-2xl sm:text-3xl lg:text-[2.15rem]'
+                    ? 'text-[2.65rem]'
+                    : 'text-xl sm:text-2xl lg:text-[1.85rem]'
                 }`}
               >
                 {activePrize ? activePrize.name : 'Belum Ada Hadiah'}
@@ -851,7 +903,7 @@ export function StageView({
                 <button
                   type="button"
                   onClick={requestManualStop}
-                  className={`flex w-full cursor-pointer items-center justify-center rounded-full bg-slate-900 px-6 font-extrabold tracking-wider text-white uppercase shadow-lg transition hover:scale-[1.02] hover:bg-slate-800 active:scale-[0.98] ${
+                  className={`font-stage flex w-full cursor-pointer items-center justify-center rounded-full bg-slate-900 px-6 font-normal tracking-wider text-white uppercase shadow-lg transition hover:scale-[1.02] hover:bg-slate-800 active:scale-[0.98] ${
                     isVideotron ? 'h-16 gap-3 text-xl' : 'h-12 gap-2.5 text-sm'
                   }`}
                 >
@@ -863,7 +915,7 @@ export function StageView({
                   type="button"
                   onClick={handlePrimaryAction}
                   disabled={phase === 'stopping' || isPrizeComplete || !activePrize}
-                  className={`relative flex w-full cursor-pointer items-center justify-center overflow-hidden rounded-full px-6 font-extrabold tracking-wider text-white uppercase shadow-lg transition hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:scale-100 ${
+                  className={`font-stage relative flex w-full cursor-pointer items-center justify-center overflow-hidden rounded-full px-6 font-normal tracking-wider text-white uppercase shadow-lg transition hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:scale-100 ${
                     isVideotron ? 'h-16 gap-3 text-xl' : 'h-12 gap-2.5 text-sm'
                   }`}
                   style={{ backgroundColor: theme.accent }}
@@ -937,7 +989,7 @@ export function StageView({
             <div className="flex flex-col items-center text-center">
               <div className={`flex items-center ${isVideotron ? 'gap-3.5' : 'gap-2.5'}`}>
                 <span
-                  className={`font-black tracking-[0.14em] text-slate-800 uppercase ${
+                  className={`font-stage font-normal tracking-[0.08em] text-slate-800 uppercase ${
                     isVideotron ? 'text-2xl' : 'text-sm sm:text-base'
                   }`}
                 >
@@ -956,7 +1008,7 @@ export function StageView({
               </div>
 
               <div
-                className={`inline-flex items-center rounded-full font-extrabold tracking-[0.16em] uppercase shadow-sm ${
+                className={`font-stage inline-flex items-center rounded-full font-normal tracking-[0.08em] uppercase shadow-sm ${
                   isVideotron
                     ? 'mt-4 px-8 py-2.5 text-lg'
                     : 'mt-2.5 px-5 py-1.5 text-[11px] sm:text-xs'
@@ -987,7 +1039,7 @@ export function StageView({
               {/* Subtle top status indicator */}
               {phase === 'revealed' && latestWinner && (
                 <div
-                  className={`animate-slide-up absolute inline-flex items-center rounded-full font-extrabold tracking-[0.14em] uppercase shadow-sm ${
+                  className={`font-stage animate-slide-up absolute inline-flex items-center rounded-full font-normal tracking-[0.08em] uppercase shadow-sm ${
                     isVideotron
                       ? 'top-6 gap-2 px-6 py-2 text-base'
                       : 'top-4 gap-1.5 px-4 py-1 text-[11px]'
@@ -1005,7 +1057,7 @@ export function StageView({
               {/* Giant Rolling / Winner Number */}
               <div
                 key={phase === 'revealed' ? `win_${popKey}` : 'rolling'}
-                className={`font-number leading-none font-black tracking-tight text-slate-900 ${numberSizeClass} ${
+                className={`font-number leading-none font-normal tracking-tight text-slate-900 ${numberSizeClass} ${
                   phase === 'revealed' ? 'animate-winner-pop' : ''
                 } ${phase === 'idle' ? 'opacity-28' : 'opacity-100'}`}
               >
@@ -1072,7 +1124,7 @@ export function StageView({
                         : 'Mengacak peserta...'}
                     </div>
                     <p
-                      className={`max-w-xl truncate font-bold text-slate-700/80 ${
+                      className={`font-stage max-w-xl truncate font-normal text-slate-700/80 ${
                         isVideotron ? 'text-2xl' : 'max-w-md text-base sm:text-lg'
                       }`}
                     >
@@ -1084,8 +1136,8 @@ export function StageView({
                 {phase === 'revealed' && latestWinner && (
                   <div key={`info_${popKey}`} className="animate-slide-up flex flex-col items-center">
                     <p
-                      className={`max-w-full leading-tight font-extrabold tracking-tight text-slate-900 ${
-                        isVideotron ? 'text-[3.2rem]' : 'text-2xl sm:text-3xl lg:text-[2.1rem]'
+                      className={`font-stage max-w-full leading-tight font-normal tracking-tight text-slate-900 ${
+                        isVideotron ? 'text-[2.7rem]' : 'text-xl sm:text-2xl lg:text-[1.85rem]'
                       }`}
                     >
                       {latestWinner.nama}
@@ -1109,7 +1161,7 @@ export function StageView({
             {/* Bottom Strip: Previous Valid Winners for Current Prize */}
             <div
               className={`flex w-full flex-col justify-end ${
-                isVideotron ? 'min-h-[56px]' : 'min-h-[42px]'
+                isVideotron ? 'min-h-[56px] px-14' : 'min-h-[42px]'
               }`}
             >
               {prizeWinners.length > 0 ? (

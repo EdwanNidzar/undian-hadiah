@@ -42,9 +42,17 @@ export type StageLayoutMode = 'videotron-4-3' | 'responsive';
 
 export type StageCardStyle = 'solid' | 'glass' | 'none';
 
+export type EventTitleStyle =
+  | 'pill-dark'
+  | 'pill-accent'
+  | 'plain-dark'
+  | 'plain-white';
+
 export interface StageSettings {
   eventTitle: string;
   showEventTitle: boolean;
+  eventTitleSize: number;
+  eventTitleStyle: EventTitleStyle;
   brandName: string;
   brandLogoDataUrl?: string;
   winnerCountLabel: string;

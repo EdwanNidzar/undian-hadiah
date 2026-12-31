@@ -144,6 +144,8 @@ export const DEFAULT_PRIZES: Prize[] = [
 export const DEFAULT_SETTINGS: StageSettings = {
   eventTitle: 'UNDIAN HADIAH & DOORPRIZE',
   showEventTitle: true,
+  eventTitleSize: 44,
+  eventTitleStyle: 'pill-dark',
   brandName: 'GRAND PRIZE',
   brandLogoDataUrl: undefined,
   winnerCountLabel: 'JUMLAH PEMENANG',

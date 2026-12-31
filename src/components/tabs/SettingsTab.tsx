@@ -12,13 +12,22 @@ import {
   RotateCcw,
   Trash2,
 } from 'lucide-react';
-import type { StageCardStyle, StageSettings, ThemePresetId } from '../../types';
+import type {
+  EventTitleStyle,
+  Prize,
+  StageCardStyle,
+  StageSettings,
+  ThemePresetId,
+} from '../../types';
 import { downloadFrameTemplatePng } from '../../utils/frameTemplate';
 import { processImageFile } from '../../utils/storage';
 import { THEME_PRESETS } from '../../utils/themes';
+import { StageMiniPreview } from '../StageMiniPreview';
 
 interface SettingsTabProps {
   settings: StageSettings;
+  previewPrize?: Prize;
+  eligibleCount?: number;
   onChange: (patch: Partial<StageSettings>) => void;
   onResetAllData: () => void;
   onNotify: (msg: string, tone?: 'info' | 'warning' | 'success') => void;
@@ -26,6 +35,8 @@ interface SettingsTabProps {
 
 export function SettingsTab({
   settings,
+  previewPrize,
+  eligibleCount = 0,
   onChange,
   onResetAllData,
   onNotify,
@@ -83,32 +94,100 @@ export function SettingsTab({
   };
 
   return (
-    <div className="space-y-5">
-      {/* Branding & Stage Text */}
-      <Section title="Identitas & Teks Panggung">
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-bold text-slate-700">
-              Tampilkan Judul Event di Atas
-            </label>
-            <input
-              type="checkbox"
-              checked={settings.showEventTitle}
-              onChange={(e) => onChange({ showEventTitle: e.target.checked })}
-              className="h-4 w-4 cursor-pointer accent-slate-900"
-            />
-          </div>
+    <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+      {/* Left Column: Settings Forms */}
+      <div className="min-w-0 flex-1 space-y-5">
+        {/* Branding & Stage Text */}
+        <Section title="Identitas & Teks Panggung">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-slate-700">
+                Tampilkan Judul Event di Atas
+              </label>
+              <input
+                type="checkbox"
+                checked={settings.showEventTitle}
+                onChange={(e) => onChange({ showEventTitle: e.target.checked })}
+                className="h-4 w-4 cursor-pointer accent-slate-900"
+              />
+            </div>
 
-          <TextField
-            label="Judul Event (Banner Atas)"
-            value={settings.eventTitle}
-            onChange={(eventTitle) => onChange({ eventTitle })}
-          />
-          <TextField
-            label="Nama Brand (Jika Tanpa Logo)"
-            value={settings.brandName}
-            onChange={(brandName) => onChange({ brandName })}
-          />
+            <TextField
+              label="Judul Event (Banner Atas)"
+              value={settings.eventTitle}
+              onChange={(eventTitle) => onChange({ eventTitle })}
+            />
+
+            {/* Event Title Font Size & Style */}
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <span className="text-[10px] font-extrabold tracking-wide text-slate-600 uppercase">
+                    Ukuran Font Judul Event
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono-num text-xs font-extrabold text-slate-900">
+                      {settings.eventTitleSize} px
+                    </span>
+                    {settings.eventTitleSize !== 44 && (
+                      <button
+                        type="button"
+                        onClick={() => onChange({ eventTitleSize: 44 })}
+                        className="cursor-pointer rounded-md bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-300"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <input
+                  type="range"
+                  min={24}
+                  max={72}
+                  step={2}
+                  value={settings.eventTitleSize}
+                  onChange={(e) =>
+                    onChange({ eventTitleSize: Number(e.target.value) })
+                  }
+                  className="w-full cursor-pointer accent-slate-900"
+                />
+              </div>
+
+              <div>
+                <span className="mb-1.5 block text-[10px] font-extrabold tracking-wide text-slate-600 uppercase">
+                  Gaya Judul Event
+                </span>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                  {(
+                    [
+                      { id: 'pill-dark', label: 'Pill Gelap' },
+                      { id: 'pill-accent', label: 'Pill Aksen' },
+                      { id: 'plain-dark', label: 'Teks Gelap' },
+                      { id: 'plain-white', label: 'Teks Putih' },
+                    ] as { id: EventTitleStyle; label: string }[]
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => onChange({ eventTitleStyle: opt.id })}
+                      className={`cursor-pointer rounded-xl border px-2 py-2 text-[11px] font-extrabold transition ${
+                        settings.eventTitleStyle === opt.id
+                          ? 'border-slate-900 bg-slate-900 text-white'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <TextField
+              label="Nama Brand (Jika Tanpa Logo)"
+              value={settings.brandName}
+              onChange={(brandName) => onChange({ brandName })}
+            />
 
           {/* Logo Upload */}
           <div>
@@ -826,6 +905,24 @@ export function SettingsTab({
           Reset Semua Data ke Awal
         </button>
       </div>
+      </div>
+
+      {/* Right Column: Sticky Live Preview */}
+      <aside className="order-first shrink-0 lg:sticky lg:top-[144px] lg:order-last lg:w-[390px]">
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <h3 className="mb-3 text-xs font-extrabold tracking-wider text-slate-500 uppercase">
+            Live Preview Panggung (1920×1440)
+          </h3>
+          <StageMiniPreview
+            settings={settings}
+            activePrize={previewPrize}
+            eligibleCount={eligibleCount}
+          />
+          <p className="mt-2.5 text-[11px] leading-relaxed font-medium text-slate-500">
+            Perubahan di kiri langsung terlihat di sini &amp; sinkron ke layar <code>/</code>.
+          </p>
+        </section>
+      </aside>
     </div>
   );
 }

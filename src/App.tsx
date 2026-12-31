@@ -474,6 +474,8 @@ export function App() {
           {activeTab === 'settings' && (
             <SettingsTab
               settings={state.settings}
+              previewPrize={activePrize}
+              eligibleCount={adminCounts.eligible}
               onChange={handleUpdateSettings}
               onResetAllData={handleResetAllData}
               onNotify={notify}
