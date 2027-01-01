@@ -317,7 +317,7 @@ export function StageView({
       return;
     }
     if (eligibleParticipants.length === 0) {
-      onNotify('Tidak ada peserta tersisa. Upload Excel atau muat data demo di halaman /admin.', 'warning');
+      onNotify('Tidak ada peserta tersisa. Tambah manual di /admin atau import Excel di /superadmin.', 'warning');
       return;
     }
     if (phaseRef.current === 'spinning' || phaseRef.current === 'stopping') return;

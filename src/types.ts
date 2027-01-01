@@ -48,6 +48,8 @@ export type EventTitleStyle =
   | 'plain-dark'
   | 'plain-white';
 
+export type AdminRole = 'admin' | 'superadmin';
+
 export interface StageSettings {
   eventTitle: string;
   showEventTitle: boolean;
@@ -75,6 +77,7 @@ export interface StageSettings {
   redrawReturnsToPool: boolean;
   soundEnabled: boolean;
   adminPin: string;
+  superadminPin: string;
 }
 
 export interface AppState {

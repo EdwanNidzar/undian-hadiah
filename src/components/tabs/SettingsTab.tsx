@@ -28,6 +28,7 @@ interface SettingsTabProps {
   settings: StageSettings;
   previewPrize?: Prize;
   eligibleCount?: number;
+  isSuperadmin?: boolean;
   onChange: (patch: Partial<StageSettings>) => void;
   onResetAllData: () => void;
   onNotify: (msg: string, tone?: 'info' | 'warning' | 'success') => void;
@@ -37,6 +38,7 @@ export function SettingsTab({
   settings,
   previewPrize,
   eligibleCount = 0,
+  isSuperadmin = false,
   onChange,
   onResetAllData,
   onNotify,
@@ -47,6 +49,9 @@ export function SettingsTab({
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [showPin, setShowPin] = useState(false);
+  const [newSuperPin, setNewSuperPin] = useState('');
+  const [confirmSuperPin, setConfirmSuperPin] = useState('');
+  const [showSuperPin, setShowSuperPin] = useState(false);
 
   const handleSavePin = (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,6 +67,22 @@ export function SettingsTab({
     setNewPin('');
     setConfirmPin('');
     onNotify('PIN admin berhasil diperbarui.', 'success');
+  };
+
+  const handleSaveSuperPin = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{4,6}$/.test(newSuperPin)) {
+      onNotify('PIN superadmin harus terdiri dari 4 sampai 6 digit angka.', 'warning');
+      return;
+    }
+    if (newSuperPin !== confirmSuperPin) {
+      onNotify('Konfirmasi PIN superadmin tidak cocok.', 'warning');
+      return;
+    }
+    onChange({ superadminPin: newSuperPin });
+    setNewSuperPin('');
+    setConfirmSuperPin('');
+    onNotify('PIN superadmin berhasil diperbarui.', 'success');
   };
 
   const handleUploadImage = async (
@@ -800,111 +821,208 @@ export function SettingsTab({
         </div>
       </Section>
 
-      {/* Admin PIN Security */}
-      <Section title="Keamanan Halaman Admin (PIN)">
-        <div className="space-y-3">
-          {settings.adminPin === '1234' ? (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
-              Masih menggunakan PIN bawaan (1234) — disarankan untuk diganti.
-            </div>
-          ) : (
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-bold text-emerald-800">
-              <Check className="h-3.5 w-3.5" />
-              PIN custom aktif.
-            </div>
-          )}
+      {/* Admin & Superadmin PIN Security */}
+      <Section
+        title={
+          isSuperadmin
+            ? 'Keamanan PIN Admin & Superadmin'
+            : 'Keamanan Halaman Admin (PIN)'
+        }
+      >
+        <div className="space-y-5">
+          {/* Admin PIN */}
+          <div className="space-y-3">
+            {isSuperadmin && (
+              <div className="text-xs font-extrabold text-slate-800">
+                PIN Admin (<code>/admin</code>)
+              </div>
+            )}
+            {settings.adminPin === '1234' ? (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+                Masih menggunakan PIN bawaan (1234) — disarankan untuk diganti.
+              </div>
+            ) : (
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-bold text-emerald-800">
+                <Check className="h-3.5 w-3.5" />
+                PIN custom aktif.
+              </div>
+            )}
 
-          <form onSubmit={handleSavePin} className="space-y-3">
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <label className="flex flex-col gap-1">
-                <span className="text-[10px] font-extrabold tracking-wide text-slate-600 uppercase">
-                  PIN Baru (4–6 digit angka)
-                </span>
-                <div className="relative">
+            <form onSubmit={handleSavePin} className="space-y-3">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[10px] font-extrabold tracking-wide text-slate-600 uppercase">
+                    PIN Baru (4–6 digit angka)
+                  </span>
+                  <div className="relative">
+                    <input
+                      type={showPin ? 'text' : 'password'}
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={newPin}
+                      onChange={(e) =>
+                        setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))
+                      }
+                      placeholder="Contoh: 2580"
+                      className="font-mono-num w-full rounded-xl border border-slate-300 bg-white px-3 py-2 pr-9 text-xs font-bold tracking-widest text-slate-900 outline-none focus:border-slate-900"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPin((v) => !v)}
+                      aria-label={showPin ? 'Sembunyikan PIN' : 'Tampilkan PIN'}
+                      className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer text-slate-400 hover:text-slate-700"
+                    >
+                      {showPin ? (
+                        <EyeOff className="h-3.5 w-3.5" />
+                      ) : (
+                        <Eye className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-[10px] font-extrabold tracking-wide text-slate-600 uppercase">
+                    Konfirmasi PIN Baru
+                  </span>
                   <input
                     type={showPin ? 'text' : 'password'}
                     inputMode="numeric"
                     maxLength={6}
-                    value={newPin}
+                    value={confirmPin}
                     onChange={(e) =>
-                      setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))
+                      setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))
                     }
-                    placeholder="Contoh: 2580"
-                    className="font-mono-num w-full rounded-xl border border-slate-300 bg-white px-3 py-2 pr-9 text-xs font-bold tracking-widest text-slate-900 outline-none focus:border-slate-900"
+                    placeholder="Ulangi PIN baru"
+                    className="font-mono-num w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold tracking-widest text-slate-900 outline-none focus:border-slate-900"
                   />
+                </label>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-slate-800"
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  Simpan PIN Baru
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Superadmin PIN (Superadmin only) */}
+          {isSuperadmin && (
+            <div className="space-y-3 border-t border-slate-200 pt-4">
+              <div className="text-xs font-extrabold text-violet-900">
+                PIN Superadmin (<code>/superadmin</code>)
+              </div>
+              {settings.superadminPin === '9999' ? (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+                  Masih menggunakan PIN Superadmin bawaan (9999) — disarankan untuk diganti.
+                </div>
+              ) : (
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-bold text-emerald-800">
+                  <Check className="h-3.5 w-3.5" />
+                  PIN Superadmin custom aktif.
+                </div>
+              )}
+
+              <form onSubmit={handleSaveSuperPin} className="space-y-3">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[10px] font-extrabold tracking-wide text-slate-600 uppercase">
+                      PIN Superadmin Baru (4–6 digit angka)
+                    </span>
+                    <div className="relative">
+                      <input
+                        type={showSuperPin ? 'text' : 'password'}
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={newSuperPin}
+                        onChange={(e) =>
+                          setNewSuperPin(e.target.value.replace(/\D/g, '').slice(0, 6))
+                        }
+                        placeholder="Contoh: 7742"
+                        className="font-mono-num w-full rounded-xl border border-slate-300 bg-white px-3 py-2 pr-9 text-xs font-bold tracking-widest text-slate-900 outline-none focus:border-violet-600"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowSuperPin((v) => !v)}
+                        aria-label={showSuperPin ? 'Sembunyikan PIN Superadmin' : 'Tampilkan PIN Superadmin'}
+                        className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer text-slate-400 hover:text-slate-700"
+                      >
+                        {showSuperPin ? (
+                          <EyeOff className="h-3.5 w-3.5" />
+                        ) : (
+                          <Eye className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  </label>
+
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[10px] font-extrabold tracking-wide text-slate-600 uppercase">
+                      Konfirmasi PIN Superadmin Baru
+                    </span>
+                    <input
+                      type={showSuperPin ? 'text' : 'password'}
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={confirmSuperPin}
+                      onChange={(e) =>
+                        setConfirmSuperPin(e.target.value.replace(/\D/g, '').slice(0, 6))
+                      }
+                      placeholder="Ulangi PIN superadmin baru"
+                      className="font-mono-num w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold tracking-widest text-slate-900 outline-none focus:border-violet-600"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex justify-end">
                   <button
-                    type="button"
-                    onClick={() => setShowPin((v) => !v)}
-                    aria-label={showPin ? 'Sembunyikan PIN' : 'Tampilkan PIN'}
-                    className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer text-slate-400 hover:text-slate-700"
+                    type="submit"
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-violet-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-violet-700"
                   >
-                    {showPin ? (
-                      <EyeOff className="h-3.5 w-3.5" />
-                    ) : (
-                      <Eye className="h-3.5 w-3.5" />
-                    )}
+                    <Lock className="h-3.5 w-3.5" />
+                    Simpan PIN Superadmin
                   </button>
                 </div>
-              </label>
-
-              <label className="flex flex-col gap-1">
-                <span className="text-[10px] font-extrabold tracking-wide text-slate-600 uppercase">
-                  Konfirmasi PIN Baru
-                </span>
-                <input
-                  type={showPin ? 'text' : 'password'}
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={confirmPin}
-                  onChange={(e) =>
-                    setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))
-                  }
-                  placeholder="Ulangi PIN baru"
-                  className="font-mono-num w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold tracking-widest text-slate-900 outline-none focus:border-slate-900"
-                />
-              </label>
+              </form>
             </div>
-
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-slate-800"
-              >
-                <Lock className="h-3.5 w-3.5" />
-                Simpan PIN Baru
-              </button>
-            </div>
-          </form>
+          )}
         </div>
       </Section>
 
-      {/* Danger Zone */}
-      <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-4">
-        <div className="flex items-center gap-2 text-xs font-extrabold text-rose-800 uppercase">
-          <AlertTriangle className="h-4 w-4" />
-          Zona Bahaya
+      {/* Danger Zone (Superadmin only) */}
+      {isSuperadmin && (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-4">
+          <div className="flex items-center gap-2 text-xs font-extrabold text-rose-800 uppercase">
+            <AlertTriangle className="h-4 w-4" />
+            Zona Bahaya
+          </div>
+          <p className="mt-1 text-xs text-rose-700">
+            Menghapus semua data peserta, hadiah custom, riwayat pemenang, dan mengembalikan pengaturan ke bawaan awal.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              if (
+                window.confirm(
+                  'Yakin reset SEMUA data ke pengaturan awal? Tindakan ini tidak bisa dibatalkan.'
+                )
+              ) {
+                onResetAllData();
+                onNotify('Semua data dikembalikan ke awal.', 'info');
+              }
+            }}
+            className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-rose-700"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reset Semua Data ke Awal
+          </button>
         </div>
-        <p className="mt-1 text-xs text-rose-700">
-          Menghapus semua data peserta, hadiah custom, riwayat pemenang, dan mengembalikan pengaturan ke bawaan awal.
-        </p>
-        <button
-          type="button"
-          onClick={() => {
-            if (
-              window.confirm(
-                'Yakin reset SEMUA data ke pengaturan awal? Tindakan ini tidak bisa dibatalkan.'
-              )
-            ) {
-              onResetAllData();
-              onNotify('Semua data dikembalikan ke awal.', 'info');
-            }
-          }}
-          className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-rose-700"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          Reset Semua Data ke Awal
-        </button>
-      </div>
+      )}
       </div>
 
       {/* Right Column: Sticky Live Preview */}

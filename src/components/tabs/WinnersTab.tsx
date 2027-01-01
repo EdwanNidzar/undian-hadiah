@@ -6,6 +6,7 @@ import { exportWinnersExcel } from '../../utils/excel';
 interface WinnersTabProps {
   winners: WinnerRecord[];
   eventTitle: string;
+  isSuperadmin?: boolean;
   onRedrawWinner: (winnerId: string) => void;
   onResetSession: () => void;
   onNotify: (msg: string, tone?: 'info' | 'warning' | 'success') => void;
@@ -14,6 +15,7 @@ interface WinnersTabProps {
 export function WinnersTab({
   winners,
   eventTitle,
+  isSuperadmin = false,
   onRedrawWinner,
   onResetSession,
   onNotify,
@@ -100,23 +102,25 @@ export function WinnersTab({
           ))}
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            if (
-              window.confirm(
-                'Reset sesi undian? Daftar pemenang akan dikosongkan dan semua peserta kembali berstatus "Siap Diundi" (cocok setelah gladi resik). Data peserta & hadiah tetap aman.'
-              )
-            ) {
-              onResetSession();
-              onNotify('Sesi undian direset. Semua peserta siap diundi kembali.', 'info');
-            }
-          }}
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-bold text-rose-600 transition hover:bg-rose-50"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          Reset Sesi Undian
-        </button>
+        {isSuperadmin && (
+          <button
+            type="button"
+            onClick={() => {
+              if (
+                window.confirm(
+                  'Reset sesi undian? Daftar pemenang akan dikosongkan dan semua peserta kembali berstatus "Siap Diundi" (cocok setelah gladi resik). Data peserta & hadiah tetap aman.'
+                )
+              ) {
+                onResetSession();
+                onNotify('Sesi undian direset. Semua peserta siap diundi kembali.', 'info');
+              }
+            }}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-bold text-rose-600 transition hover:bg-rose-50"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Reset Sesi Undian
+          </button>
+        )}
       </div>
 
       {/* Winners Table */}

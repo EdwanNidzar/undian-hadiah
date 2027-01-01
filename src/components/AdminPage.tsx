@@ -11,16 +11,15 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
-import type { ControlTab } from '../types';
-
-const ADMIN_UNLOCK_KEY = 'undian_admin_unlocked';
+import type { AdminRole, ControlTab } from '../types';
 
 interface AdminPageProps {
+  role: AdminRole;
   hydrated: boolean;
   activeTab: ControlTab;
   onTabChange: (tab: ControlTab) => void;
   eventTitle: string;
-  adminPin: string;
+  pin: string;
   counts: {
     eligible: number;
     totalParticipants: number;
@@ -43,18 +42,25 @@ const TABS: {
 ];
 
 export function AdminPage({
+  role,
   hydrated,
   activeTab,
   onTabChange,
   eventTitle,
-  adminPin,
+  pin,
   counts,
   onNavigateToStage,
   children,
 }: AdminPageProps) {
+  const isSuperadmin = role === 'superadmin';
+  const unlockKey = isSuperadmin
+    ? 'undian_superadmin_unlocked'
+    : 'undian_admin_unlocked';
+  const defaultPin = isSuperadmin ? '9999' : '1234';
+
   const [isUnlocked, setIsUnlocked] = useState<boolean>(() => {
     try {
-      return sessionStorage.getItem(ADMIN_UNLOCK_KEY) === '1';
+      return sessionStorage.getItem(unlockKey) === '1';
     } catch {
       return false;
     }
@@ -65,9 +71,9 @@ export function AdminPage({
 
   const handleUnlock = (e: React.FormEvent) => {
     e.preventDefault();
-    if (pinInput === adminPin) {
+    if (pinInput === pin) {
       try {
-        sessionStorage.setItem(ADMIN_UNLOCK_KEY, '1');
+        sessionStorage.setItem(unlockKey, '1');
       } catch {
         // Ignore sessionStorage errors
       }
@@ -81,7 +87,7 @@ export function AdminPage({
 
   const handleLock = () => {
     try {
-      sessionStorage.removeItem(ADMIN_UNLOCK_KEY);
+      sessionStorage.removeItem(unlockKey);
     } catch {
       // Ignore sessionStorage errors
     }
@@ -113,14 +119,24 @@ export function AdminPage({
       <div className="flex min-h-screen w-full items-center justify-center bg-gradient-to-br from-slate-950 via-slate-900 to-slate-800 p-4">
         <div className="animate-slide-up w-full max-w-md rounded-3xl border border-white/10 bg-white p-7 shadow-2xl">
           <div className="flex flex-col items-center text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-900 text-white shadow-lg">
-              <Lock className="h-6 w-6" />
+            <div
+              className={`flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg ${
+                isSuperadmin ? 'bg-violet-600' : 'bg-slate-900'
+              }`}
+            >
+              {isSuperadmin ? (
+                <ShieldCheck className="h-6 w-6" />
+              ) : (
+                <Lock className="h-6 w-6" />
+              )}
             </div>
             <h1 className="mt-4 text-xl font-black tracking-tight text-slate-900">
-              Akses Halaman Admin
+              {isSuperadmin ? 'Akses Halaman Superadmin' : 'Akses Halaman Admin'}
             </h1>
             <p className="mt-1 text-xs leading-relaxed font-medium text-slate-500">
-              Masukkan PIN admin untuk mengelola Peserta, Hadiah, Pemenang, dan Tampilan.
+              {isSuperadmin
+                ? 'Masukkan PIN superadmin untuk mengakses Import Excel, Reset Sesi, dan pengaturan sensitif.'
+                : 'Masukkan PIN admin untuk mengelola Peserta, Hadiah, Pemenang, dan Tampilan.'}
             </p>
           </div>
 
@@ -130,7 +146,7 @@ export function AdminPage({
                 htmlFor="admin-pin-input"
                 className="mb-1.5 block text-[10px] font-extrabold tracking-wider text-slate-600 uppercase"
               >
-                PIN Admin
+                {isSuperadmin ? 'PIN Superadmin' : 'PIN Admin'}
               </label>
               <div className="relative">
                 <input
@@ -174,16 +190,21 @@ export function AdminPage({
 
             <button
               type="submit"
-              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-slate-800 active:scale-[0.99]"
+              className={`flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-extrabold text-white shadow-sm transition active:scale-[0.99] ${
+                isSuperadmin
+                  ? 'bg-violet-600 hover:bg-violet-700'
+                  : 'bg-slate-900 hover:bg-slate-800'
+              }`}
             >
               <ShieldCheck className="h-4 w-4" />
-              Masuk ke Admin
+              {isSuperadmin ? 'Masuk ke Superadmin' : 'Masuk ke Admin'}
             </button>
           </form>
 
-          {adminPin === '1234' && (
+          {pin === defaultPin && (
             <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center text-[11px] font-semibold text-amber-800">
-              PIN bawaan: <span className="font-mono-num font-black">1234</span> (dapat diubah di tab Tampilan)
+              {isSuperadmin ? 'PIN Superadmin bawaan: ' : 'PIN bawaan: '}
+              <span className="font-mono-num font-black">{defaultPin}</span> (dapat diubah di tab Tampilan)
             </div>
           )}
 
@@ -211,14 +232,23 @@ export function AdminPage({
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
         <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white shadow-xs">
+            <div
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white shadow-xs ${
+                isSuperadmin ? 'bg-violet-600' : 'bg-slate-900'
+              }`}
+            >
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-base font-black tracking-tight text-slate-900 sm:text-lg">
-                  Panel Admin Undian
+                  {isSuperadmin ? 'Panel Superadmin Undian' : 'Panel Admin Undian'}
                 </h1>
+                {isSuperadmin && (
+                  <span className="inline-flex items-center rounded-full bg-violet-100 px-2.5 py-0.5 text-[10px] font-extrabold text-violet-800 ring-1 ring-violet-300">
+                    Superadmin
+                  </span>
+                )}
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                   Sinkronisasi Real-time

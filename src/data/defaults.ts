@@ -168,6 +168,7 @@ export const DEFAULT_SETTINGS: StageSettings = {
   redrawReturnsToPool: false,
   soundEnabled: true,
   adminPin: '1234',
+  superadminPin: '9999',
 };
 
 const FIRST_NAMES = [

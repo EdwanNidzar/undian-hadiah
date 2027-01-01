@@ -12,6 +12,7 @@ import {
   generateDemoParticipants,
 } from './data/defaults';
 import type {
+  AdminRole,
   AppState,
   ControlTab,
   Participant,
@@ -29,8 +30,11 @@ interface ToastState {
   tone: 'info' | 'warning' | 'success';
 }
 
-const isAdminPath = (path: string) =>
-  path === '/admin' || path.startsWith('/admin/');
+const getAdminRole = (path: string): AdminRole | null => {
+  if (path === '/superadmin' || path.startsWith('/superadmin/')) return 'superadmin';
+  if (path === '/admin' || path.startsWith('/admin/')) return 'admin';
+  return null;
+};
 
 function normalizeSavedState(saved: Partial<AppState> | null): AppState | null {
   if (!saved || !Array.isArray(saved.prizes)) return null;
@@ -66,7 +70,8 @@ export function App() {
   const stateRef = useRef<AppState>(state);
   stateRef.current = state;
 
-  const isAdminRoute = isAdminPath(pathname);
+  const adminRole = getAdminRole(pathname);
+  const isSuperadmin = adminRole === 'superadmin';
 
   // Listen to browser back/forward navigation
   useEffect(() => {
@@ -84,10 +89,13 @@ export function App() {
 
   // Update document title per route
   useEffect(() => {
-    document.title = isAdminRoute
-      ? 'Admin — Undian Hadiah & Doorprize'
-      : 'Undian Hadiah & Doorprize — Stage App';
-  }, [isAdminRoute]);
+    document.title =
+      adminRole === 'superadmin'
+        ? 'Superadmin — Undian Hadiah & Doorprize'
+        : adminRole === 'admin'
+          ? 'Admin — Undian Hadiah & Doorprize'
+          : 'Undian Hadiah & Doorprize — Stage App';
+  }, [adminRole]);
 
   // Helper for local mutations only (triggers persist + broadcast)
   const mutateState = useCallback((updater: (prev: AppState) => AppState) => {
@@ -423,13 +431,15 @@ export function App() {
 
   return (
     <>
-      {isAdminRoute ? (
+      {adminRole ? (
         <AdminPage
+          key={adminRole}
+          role={adminRole}
           hydrated={hydrated}
           activeTab={activeTab}
           onTabChange={setActiveTab}
           eventTitle={state.settings.eventTitle}
-          adminPin={state.settings.adminPin}
+          pin={isSuperadmin ? state.settings.superadminPin : state.settings.adminPin}
           counts={adminCounts}
           onNavigateToStage={() => navigate('/')}
         >
@@ -437,6 +447,7 @@ export function App() {
             <ParticipantsTab
               participants={state.participants}
               prizes={state.prizes}
+              isSuperadmin={isSuperadmin}
               onReplaceParticipants={handleReplaceParticipants}
               onAppendParticipants={handleAppendParticipants}
               onUpdateParticipantStatus={handleUpdateParticipantStatus}
@@ -465,6 +476,7 @@ export function App() {
             <WinnersTab
               winners={state.winners}
               eventTitle={state.settings.eventTitle}
+              isSuperadmin={isSuperadmin}
               onRedrawWinner={handleRedrawWinner}
               onResetSession={handleResetSession}
               onNotify={notify}
@@ -476,6 +488,7 @@ export function App() {
               settings={state.settings}
               previewPrize={activePrize}
               eligibleCount={adminCounts.eligible}
+              isSuperadmin={isSuperadmin}
               onChange={handleUpdateSettings}
               onResetAllData={handleResetAllData}
               onNotify={notify}
