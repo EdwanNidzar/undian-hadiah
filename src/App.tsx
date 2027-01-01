@@ -22,6 +22,28 @@ import type {
 } from './types';
 import { createId } from './utils/random';
 import { clearAppState, loadAppState, saveAppState } from './utils/storage';
+import {
+  cloudAppendParticipants,
+  cloudDeleteParticipant,
+  cloudRecordWinner,
+  cloudRedrawWinner,
+  cloudRenamePrizeInWinners,
+  cloudReplaceParticipants,
+  cloudResetAllData,
+  cloudResetSession,
+  cloudSaveConfig,
+  cloudUpdateParticipantStatus,
+  fetchCloudConfig,
+  fetchCloudParticipants,
+  fetchCloudWinners,
+  fetchFullCloudState,
+  isSupabaseConfigured,
+  seedCloudState,
+  setCloudErrorHandler,
+  subscribeCloudSync,
+  type CloudStatus,
+  type CloudSyncScope,
+} from './utils/supabase';
 import { broadcastStateUpdate, subscribeStateUpdates } from './utils/sync';
 
 interface ToastState {
@@ -60,13 +82,18 @@ export function App() {
   const [pathname, setPathname] = useState<string>(() => window.location.pathname);
   const [state, setState] = useState<AppState>(() => createDefaultState());
   const [hydrated, setHydrated] = useState(false);
+  const [cloudStatus, setCloudStatus] = useState<CloudStatus>(() =>
+    isSupabaseConfigured ? 'connecting' : 'disabled'
+  );
   const [localMutationSeq, setLocalMutationSeq] = useState(0);
   const [activeTab, setActiveTab] = useState<ControlTab>('participants');
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
   const saveTimerRef = useRef<number | null>(null);
+  const configSaveTimerRef = useRef<number | null>(null);
   const hasPendingSaveRef = useRef(false);
+  const hasPendingConfigSaveRef = useRef(false);
   const stateRef = useRef<AppState>(state);
   stateRef.current = state;
 
@@ -97,28 +124,171 @@ export function App() {
           : 'Undian Hadiah & Doorprize — Stage App';
   }, [adminRole]);
 
-  // Helper for local mutations only (triggers persist + broadcast)
+  // Helper for local mutations only (triggers IndexedDB persist + tab broadcast)
   const mutateState = useCallback((updater: (prev: AppState) => AppState) => {
     setState(updater);
     hasPendingSaveRef.current = true;
     setLocalMutationSeq((n) => n + 1);
   }, []);
 
-  // Load persisted state from IndexedDB
+  // Debounced cloud config save (keeps slider drags smooth across multi-laptop)
+  const scheduleCloudConfigSave = useCallback(() => {
+    if (!isSupabaseConfigured) return;
+    hasPendingConfigSaveRef.current = true;
+    if (configSaveTimerRef.current) window.clearTimeout(configSaveTimerRef.current);
+    configSaveTimerRef.current = window.setTimeout(() => {
+      const snapshot = stateRef.current;
+      hasPendingConfigSaveRef.current = false;
+      cloudSaveConfig(snapshot.prizes, snapshot.activePrizeId, snapshot.settings);
+    }, 300);
+  }, []);
+
+  const notify = useCallback(
+    (message: string, tone: ToastState['tone'] = 'info') => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      setToast({ id: Date.now(), message, tone });
+      toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
+    },
+    []
+  );
+
+  // Route Supabase sync errors to toast notifications
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    setCloudErrorHandler((msg) => notify(msg, 'warning'));
+    return () => setCloudErrorHandler(null);
+  }, [notify]);
+
+  // Apply remote cloud state cleanly (cache locally in IndexedDB, never re-push to cloud)
+  const applyRemoteState = useCallback((next: AppState) => {
+    stateRef.current = next;
+    setState(next);
+    saveAppState(next);
+    broadcastStateUpdate(next);
+  }, []);
+
+  const refreshFromCloud = useCallback(
+    async (scope: CloudSyncScope, skipConfigIfPending = false) => {
+      if (!isSupabaseConfigured) return;
+      try {
+        if (scope === 'participants') {
+          const participants = await fetchCloudParticipants();
+          const next: AppState = { ...stateRef.current, participants };
+          applyRemoteState(next);
+        } else if (scope === 'draw') {
+          const [participants, winners] = await Promise.all([
+            fetchCloudParticipants(),
+            fetchCloudWinners(),
+          ]);
+          const next: AppState = { ...stateRef.current, participants, winners };
+          applyRemoteState(next);
+        } else if (scope === 'config') {
+          if (skipConfigIfPending && hasPendingConfigSaveRef.current) return;
+          const cfg = await fetchCloudConfig();
+          if (!cfg) return;
+          const mergedSettings: StageSettings = {
+            ...DEFAULT_SETTINGS,
+            ...(cfg.settings ?? {}),
+          };
+          const safePrizes = cfg.prizes;
+          const safeActiveId = safePrizes.some((p) => p.id === cfg.activePrizeId)
+            ? cfg.activePrizeId
+            : (safePrizes[0]?.id ?? '');
+          const next: AppState = {
+            ...stateRef.current,
+            prizes: safePrizes,
+            activePrizeId: safeActiveId,
+            settings: mergedSettings,
+          };
+          applyRemoteState(next);
+        } else {
+          const cloudState = await fetchFullCloudState();
+          const normalized = normalizeSavedState(cloudState);
+          if (!normalized) return;
+          if (skipConfigIfPending && hasPendingConfigSaveRef.current) {
+            const next: AppState = {
+              ...stateRef.current,
+              participants: normalized.participants,
+              winners: normalized.winners,
+            };
+            applyRemoteState(next);
+          } else {
+            applyRemoteState(normalized);
+          }
+        }
+      } catch (err) {
+        console.error(`[Supabase] refresh(${scope}):`, err);
+      }
+    },
+    [applyRemoteState]
+  );
+
+  // Load persisted state from IndexedDB first, then sync with Supabase cloud
   useEffect(() => {
     let alive = true;
-    loadAppState().then((saved) => {
+    loadAppState().then(async (saved) => {
       if (!alive) return;
-      const normalized = normalizeSavedState(saved);
-      if (normalized) {
-        setState(normalized);
+      const localNormalized = normalizeSavedState(saved);
+      if (localNormalized) {
+        stateRef.current = localNormalized;
+        setState(localNormalized);
       }
-      setHydrated(true);
+
+      if (isSupabaseConfigured) {
+        try {
+          const cloudRaw = await fetchFullCloudState();
+          if (!alive) return;
+          const cloudNormalized = normalizeSavedState(cloudRaw);
+          if (cloudNormalized) {
+            applyRemoteState(cloudNormalized);
+          } else {
+            // Cloud DB is empty — seed it from current local state
+            await seedCloudState(localNormalized ?? stateRef.current);
+          }
+        } catch (err) {
+          console.error('[Supabase] initial sync error:', err);
+          if (alive) setCloudStatus('error');
+        }
+      }
+
+      if (alive) setHydrated(true);
     });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [applyRemoteState]);
+
+  // Subscribe to Supabase Realtime Broadcast + safety refresh interval & focus/online
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+
+    const unsubscribe = subscribeCloudSync(
+      (scope) => {
+        refreshFromCloud(scope, true);
+      },
+      (status) => {
+        setCloudStatus(status);
+      }
+    );
+
+    const intervalId = window.setInterval(() => {
+      refreshFromCloud('all', true);
+    }, 8000);
+
+    const onFocusOrOnline = () => {
+      refreshFromCloud('all', true);
+    };
+    window.addEventListener('focus', onFocusOrOnline);
+    window.addEventListener('online', onFocusOrOnline);
+
+    return () => {
+      unsubscribe();
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', onFocusOrOnline);
+      window.removeEventListener('online', onFocusOrOnline);
+      if (configSaveTimerRef.current) window.clearTimeout(configSaveTimerRef.current);
+    };
+  }, [refreshFromCloud]);
 
   // Subscribe to real-time updates from other tabs (without triggering re-save/broadcast)
   useEffect(() => {
@@ -166,19 +336,15 @@ export function App() {
         broadcastStateUpdate(snapshot);
         hasPendingSaveRef.current = false;
       }
+      if (isSupabaseConfigured && hasPendingConfigSaveRef.current) {
+        const snapshot = stateRef.current;
+        hasPendingConfigSaveRef.current = false;
+        cloudSaveConfig(snapshot.prizes, snapshot.activePrizeId, snapshot.settings);
+      }
     };
     window.addEventListener('beforeunload', flush);
     return () => window.removeEventListener('beforeunload', flush);
   }, [hydrated]);
-
-  const notify = useCallback(
-    (message: string, tone: ToastState['tone'] = 'info') => {
-      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-      setToast({ id: Date.now(), message, tone });
-      toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
-    },
-    []
-  );
 
   const activePrizeIndex = useMemo(() => {
     const idx = state.prizes.findIndex((p) => p.id === state.activePrizeId);
@@ -205,8 +371,9 @@ export function App() {
         if (!target) return prev;
         return { ...prev, activePrizeId: target.id };
       });
+      scheduleCloudConfigSave();
     },
-    [mutateState]
+    [mutateState, scheduleCloudConfigSave]
   );
 
   const handleWinnerConfirmed = useCallback(
@@ -244,6 +411,7 @@ export function App() {
         winners: [...prev.winners, record],
       }));
 
+      cloudRecordWinner(participant, record);
       return record;
     },
     [mutateState]
@@ -251,24 +419,25 @@ export function App() {
 
   const handleRedrawWinner = useCallback(
     (winnerId: string) => {
-      mutateState((prev) => {
-        const target = prev.winners.find((w) => w.id === winnerId);
-        if (!target || target.status === 'redrawn') return prev;
-        const nextStatus: Participant['status'] = prev.settings.redrawReturnsToPool
-          ? 'eligible'
-          : 'disqualified';
-        return {
-          ...prev,
-          winners: prev.winners.map((w) =>
-            w.id === winnerId ? { ...w, status: 'redrawn' } : w
-          ),
-          participants: prev.participants.map((p) =>
-            p.id === target.participantId
-              ? { ...p, status: nextStatus, wonPrizeId: undefined, wonAt: undefined }
-              : p
-          ),
-        };
-      });
+      const target = stateRef.current.winners.find((w) => w.id === winnerId);
+      if (!target || target.status === 'redrawn') return;
+      const nextStatus: Participant['status'] = stateRef.current.settings.redrawReturnsToPool
+        ? 'eligible'
+        : 'disqualified';
+
+      mutateState((prev) => ({
+        ...prev,
+        winners: prev.winners.map((w) =>
+          w.id === winnerId ? { ...w, status: 'redrawn' } : w
+        ),
+        participants: prev.participants.map((p) =>
+          p.id === target.participantId
+            ? { ...p, status: nextStatus, wonPrizeId: undefined, wonAt: undefined }
+            : p
+        ),
+      }));
+
+      cloudRedrawWinner(winnerId, target.participantId, nextStatus);
     },
     [mutateState]
   );
@@ -280,22 +449,26 @@ export function App() {
         participants: next,
         winners: [],
       }));
+      cloudReplaceParticipants(next);
     },
     [mutateState]
   );
 
   const handleAppendParticipants = useCallback(
     (extra: Participant[]) => {
+      const startOrder = stateRef.current.participants.length;
       mutateState((prev) => ({
         ...prev,
         participants: [...prev.participants, ...extra],
       }));
+      cloudAppendParticipants(extra, startOrder);
     },
     [mutateState]
   );
 
   const handleUpdateParticipantStatus = useCallback(
     (id: string, status: Participant['status']) => {
+      const current = stateRef.current.participants.find((p) => p.id === id);
       mutateState((prev) => ({
         ...prev,
         participants: prev.participants.map((p) =>
@@ -309,6 +482,12 @@ export function App() {
             : p
         ),
       }));
+      cloudUpdateParticipantStatus(
+        id,
+        status,
+        status === 'won' ? current?.wonPrizeId : undefined,
+        status === 'won' ? current?.wonAt : undefined
+      );
     },
     [mutateState]
   );
@@ -319,16 +498,19 @@ export function App() {
         ...prev,
         participants: prev.participants.filter((p) => p.id !== id),
       }));
+      cloudDeleteParticipant(id);
     },
     [mutateState]
   );
 
   const handleLoadDemo = useCallback(() => {
+    const demo = generateDemoParticipants(50);
     mutateState((prev) => ({
       ...prev,
-      participants: generateDemoParticipants(50),
+      participants: demo,
       winners: [],
     }));
+    cloudReplaceParticipants(demo);
   }, [mutateState]);
 
   const handleClearAllParticipants = useCallback(() => {
@@ -337,6 +519,7 @@ export function App() {
       participants: [],
       winners: [],
     }));
+    cloudReplaceParticipants([]);
   }, [mutateState]);
 
   const handleAddPrize = useCallback(
@@ -346,8 +529,9 @@ export function App() {
         prizes: [...prev.prizes, prize],
         activePrizeId: prev.activePrizeId || prize.id,
       }));
+      scheduleCloudConfigSave();
     },
-    [mutateState]
+    [mutateState, scheduleCloudConfigSave]
   );
 
   const handleUpdatePrize = useCallback(
@@ -359,8 +543,10 @@ export function App() {
           w.prizeId === updated.id ? { ...w, prizeName: updated.name } : w
         ),
       }));
+      scheduleCloudConfigSave();
+      cloudRenamePrizeInWinners(updated.id, updated.name);
     },
-    [mutateState]
+    [mutateState, scheduleCloudConfigSave]
   );
 
   const handleDeletePrize = useCallback(
@@ -375,22 +561,25 @@ export function App() {
           activePrizeId: nextActiveId,
         };
       });
+      scheduleCloudConfigSave();
     },
-    [mutateState]
+    [mutateState, scheduleCloudConfigSave]
   );
 
   const handleReorderPrizes = useCallback(
     (next: Prize[]) => {
       mutateState((prev) => ({ ...prev, prizes: next }));
+      scheduleCloudConfigSave();
     },
-    [mutateState]
+    [mutateState, scheduleCloudConfigSave]
   );
 
   const handleSetActivePrize = useCallback(
     (id: string) => {
       mutateState((prev) => ({ ...prev, activePrizeId: id }));
+      scheduleCloudConfigSave();
     },
-    [mutateState]
+    [mutateState, scheduleCloudConfigSave]
   );
 
   const handleResetSession = useCallback(() => {
@@ -404,6 +593,7 @@ export function App() {
         wonAt: undefined,
       })),
     }));
+    cloudResetSession();
   }, [mutateState]);
 
   const handleUpdateSettings = useCallback(
@@ -412,8 +602,9 @@ export function App() {
         ...prev,
         settings: { ...prev.settings, ...patch },
       }));
+      scheduleCloudConfigSave();
     },
-    [mutateState]
+    [mutateState, scheduleCloudConfigSave]
   );
 
   const handleToggleSound = useCallback(() => {
@@ -421,12 +612,14 @@ export function App() {
       ...prev,
       settings: { ...prev.settings, soundEnabled: !prev.settings.soundEnabled },
     }));
-  }, [mutateState]);
+    scheduleCloudConfigSave();
+  }, [mutateState, scheduleCloudConfigSave]);
 
   const handleResetAllData = useCallback(() => {
     const fresh = createDefaultState();
     clearAppState();
     mutateState(() => fresh);
+    cloudResetAllData(fresh);
   }, [mutateState]);
 
   return (
@@ -440,6 +633,7 @@ export function App() {
           onTabChange={setActiveTab}
           eventTitle={state.settings.eventTitle}
           pin={isSuperadmin ? state.settings.superadminPin : state.settings.adminPin}
+          cloudStatus={cloudStatus}
           counts={adminCounts}
           onNavigateToStage={() => navigate('/')}
         >

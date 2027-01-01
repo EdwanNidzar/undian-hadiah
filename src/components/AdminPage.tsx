@@ -12,6 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { AdminRole, ControlTab } from '../types';
+import type { CloudStatus } from '../utils/supabase';
 
 interface AdminPageProps {
   role: AdminRole;
@@ -20,6 +21,7 @@ interface AdminPageProps {
   onTabChange: (tab: ControlTab) => void;
   eventTitle: string;
   pin: string;
+  cloudStatus?: CloudStatus;
   counts: {
     eligible: number;
     totalParticipants: number;
@@ -48,6 +50,7 @@ export function AdminPage({
   onTabChange,
   eventTitle,
   pin,
+  cloudStatus = 'disabled',
   counts,
   onNavigateToStage,
   children,
@@ -249,10 +252,27 @@ export function AdminPage({
                     Superadmin
                   </span>
                 )}
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  Sinkronisasi Real-time
-                </span>
+                {cloudStatus === 'connected' ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    Cloud Live (Multi-Laptop)
+                  </span>
+                ) : cloudStatus === 'connecting' ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-100 px-2.5 py-0.5 text-[10px] font-extrabold text-sky-800">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-500" />
+                    Menghubungkan Cloud...
+                  </span>
+                ) : cloudStatus === 'error' ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-100 px-2.5 py-0.5 text-[10px] font-extrabold text-rose-800">
+                    <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                    Cloud Error (Mode Lokal)
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    Sinkronisasi Lokal (1 Browser)
+                  </span>
+                )}
               </div>
               <p className="truncate text-xs font-medium text-slate-500">
                 {eventTitle || 'Undian Hadiah & Doorprize'}
