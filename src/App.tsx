@@ -38,7 +38,10 @@ import {
   fetchCloudVersions,
   fetchCloudWinners,
   fetchFullCloudState,
+  getLastCloudPollAt,
   isCloudConfigured,
+  isRateLimitError,
+  markCloudPollNow,
   seedCloudState,
   setCloudErrorHandler,
   type CloudStatus,
@@ -94,6 +97,8 @@ export function App() {
   const hasPendingSaveRef = useRef(false);
   const hasPendingConfigSaveRef = useRef(false);
   const isPollingRef = useRef(false);
+  const pollBackoffMsRef = useRef(6000);
+  const pollTimeoutRef = useRef<number | null>(null);
   const stateRef = useRef<AppState>(state);
   stateRef.current = state;
 
@@ -170,59 +175,71 @@ export function App() {
     broadcastStateUpdate(next);
   }, []);
 
-  // Lightweight version check — only fetches slices whose version actually changed!
-  const checkAndSyncCloud = useCallback(async () => {
-    if (!isCloudConfigured || isPollingRef.current) return;
-    isPollingRef.current = true;
-    try {
-      const versions = await fetchCloudVersions();
-      setCloudStatus('connected');
-      if (!versions.exists) return;
-
-      const needParticipants = versions.participantsChanged;
-      const needWinners = versions.winnersChanged;
-      const needConfig = versions.configChanged && !hasPendingConfigSaveRef.current;
-
-      if (!needParticipants && !needWinners && !needConfig) return;
-
-      const [participants, winners, cfg] = await Promise.all([
-        needParticipants ? fetchCloudParticipants() : Promise.resolve(null),
-        needWinners ? fetchCloudWinners() : Promise.resolve(null),
-        needConfig ? fetchCloudConfig() : Promise.resolve(null),
-      ]);
-
-      let next: AppState = { ...stateRef.current };
-      if (participants !== null) {
-        next = { ...next, participants };
+  // Lightweight version check — respects hidden tabs, cross-tab cooldown, and 429 backoff
+  const checkAndSyncCloud = useCallback(
+    async (force = false) => {
+      if (!isCloudConfigured || isPollingRef.current) return;
+      if (!force) {
+        if (document.hidden) return;
+        if (Date.now() - getLastCloudPollAt() < 4500) return;
       }
-      if (winners !== null) {
-        next = { ...next, winners };
-      }
-      if (cfg !== null) {
-        const mergedSettings: StageSettings = {
-          ...DEFAULT_SETTINGS,
-          ...(cfg.settings ?? {}),
-        };
-        const safePrizes = cfg.prizes;
-        const safeActiveId = safePrizes.some((p) => p.id === cfg.activePrizeId)
-          ? cfg.activePrizeId
-          : (safePrizes[0]?.id ?? '');
-        next = {
-          ...next,
-          prizes: safePrizes,
-          activePrizeId: safeActiveId,
-          settings: mergedSettings,
-        };
-      }
+      isPollingRef.current = true;
+      markCloudPollNow();
+      try {
+        const versions = await fetchCloudVersions();
+        pollBackoffMsRef.current = 6000;
+        setCloudStatus('connected');
+        if (!versions.exists) return;
 
-      applyRemoteState(next);
-    } catch (err) {
-      console.error('[Hostinger API] poll error:', err);
-      setCloudStatus('error');
-    } finally {
-      isPollingRef.current = false;
-    }
-  }, [applyRemoteState]);
+        const needParticipants = versions.participantsChanged;
+        const needWinners = versions.winnersChanged;
+        const needConfig = versions.configChanged && !hasPendingConfigSaveRef.current;
+
+        if (!needParticipants && !needWinners && !needConfig) return;
+
+        const [participants, winners, cfg] = await Promise.all([
+          needParticipants ? fetchCloudParticipants() : Promise.resolve(null),
+          needWinners ? fetchCloudWinners() : Promise.resolve(null),
+          needConfig ? fetchCloudConfig() : Promise.resolve(null),
+        ]);
+
+        let next: AppState = { ...stateRef.current };
+        if (participants !== null) {
+          next = { ...next, participants };
+        }
+        if (winners !== null) {
+          next = { ...next, winners };
+        }
+        if (cfg !== null) {
+          const mergedSettings: StageSettings = {
+            ...DEFAULT_SETTINGS,
+            ...(cfg.settings ?? {}),
+          };
+          const safePrizes = cfg.prizes;
+          const safeActiveId = safePrizes.some((p) => p.id === cfg.activePrizeId)
+            ? cfg.activePrizeId
+            : (safePrizes[0]?.id ?? '');
+          next = {
+            ...next,
+            prizes: safePrizes,
+            activePrizeId: safeActiveId,
+            settings: mergedSettings,
+          };
+        }
+
+        applyRemoteState(next);
+      } catch (err) {
+        console.error('[Hostinger API] poll error:', err);
+        pollBackoffMsRef.current = isRateLimitError(err)
+          ? Math.min(30000, Math.max(15000, pollBackoffMsRef.current * 2))
+          : Math.min(30000, pollBackoffMsRef.current * 2);
+        setCloudStatus('error');
+      } finally {
+        isPollingRef.current = false;
+      }
+    },
+    [applyRemoteState]
+  );
 
   // Load persisted state from IndexedDB first, then sync with Hostinger MySQL API
   useEffect(() => {
@@ -237,6 +254,7 @@ export function App() {
 
       if (isCloudConfigured) {
         try {
+          markCloudPollNow();
           const cloudRaw = await fetchFullCloudState();
           if (!alive) return;
           const cloudNormalized = normalizeSavedState(cloudRaw);
@@ -246,9 +264,11 @@ export function App() {
             // Cloud DB is empty — seed it from current local state
             await seedCloudState(localNormalized ?? stateRef.current);
           }
+          pollBackoffMsRef.current = 6000;
           if (alive) setCloudStatus('connected');
         } catch (err) {
           console.error('[Hostinger API] initial sync error:', err);
+          pollBackoffMsRef.current = isRateLimitError(err) ? 15000 : 12000;
           if (alive) setCloudStatus('error');
         }
       }
@@ -260,24 +280,36 @@ export function App() {
     };
   }, [applyRemoteState]);
 
-  // Lightweight 2s version polling + focus/online refresh (never re-downloads unchanged images)
+  // Adaptive polling with backoff (6s normal, 15s-30s on 429) + visibility/online refresh
   useEffect(() => {
     if (!isCloudConfigured || !hydrated) return;
 
-    const intervalId = window.setInterval(() => {
-      checkAndSyncCloud();
-    }, 2000);
+    let cancelled = false;
 
-    const onFocusOrOnline = () => {
-      checkAndSyncCloud();
+    const scheduleNext = () => {
+      if (cancelled) return;
+      if (pollTimeoutRef.current) window.clearTimeout(pollTimeoutRef.current);
+      pollTimeoutRef.current = window.setTimeout(async () => {
+        await checkAndSyncCloud(false);
+        scheduleNext();
+      }, pollBackoffMsRef.current);
     };
-    window.addEventListener('focus', onFocusOrOnline);
-    window.addEventListener('online', onFocusOrOnline);
+
+    scheduleNext();
+
+    const onVisibilityOrOnline = () => {
+      if (!document.hidden) {
+        checkAndSyncCloud(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityOrOnline);
+    window.addEventListener('online', onVisibilityOrOnline);
 
     return () => {
-      window.clearInterval(intervalId);
-      window.removeEventListener('focus', onFocusOrOnline);
-      window.removeEventListener('online', onFocusOrOnline);
+      cancelled = true;
+      if (pollTimeoutRef.current) window.clearTimeout(pollTimeoutRef.current);
+      document.removeEventListener('visibilitychange', onVisibilityOrOnline);
+      window.removeEventListener('online', onVisibilityOrOnline);
       if (configSaveTimerRef.current) window.clearTimeout(configSaveTimerRef.current);
     };
   }, [checkAndSyncCloud, hydrated]);
@@ -626,6 +658,7 @@ export function App() {
           eventTitle={state.settings.eventTitle}
           pin={isSuperadmin ? state.settings.superadminPin : state.settings.adminPin}
           cloudStatus={cloudStatus}
+          onManualSync={() => checkAndSyncCloud(true)}
           counts={adminCounts}
           onNavigateToStage={() => navigate('/')}
         >

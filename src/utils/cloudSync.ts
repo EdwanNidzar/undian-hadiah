@@ -63,39 +63,72 @@ function updateKnownVersions(patch: Partial<CloudVersions>): void {
   }
 }
 
+const LAST_POLL_LS_KEY = 'undian_last_cloud_poll_at';
+
+export function getLastCloudPollAt(): number {
+  try {
+    const raw = localStorage.getItem(LAST_POLL_LS_KEY);
+    return raw ? Number(raw) || 0 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function markCloudPollNow(): void {
+  try {
+    localStorage.setItem(LAST_POLL_LS_KEY, String(Date.now()));
+  } catch {
+    // Ignore storage quota / privacy errors
+  }
+}
+
+export function isRateLimitError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return msg.includes('429');
+}
+
 function buildUrl(action: string): string {
   const sep = API_URL.includes('?') ? '&' : '?';
   return `${API_URL}${sep}action=${encodeURIComponent(action)}`;
 }
 
-async function apiGet<T>(action: string): Promise<T> {
-  const res = await fetch(buildUrl(action), {
-    method: 'GET',
-    cache: 'no-store',
-    headers: { Accept: 'application/json' },
-  });
-  const json = (await res.json()) as T & { ok?: boolean; error?: string };
+async function parseApiResponse<T>(res: Response): Promise<T> {
+  const text = await res.text();
+  let json: (T & { ok?: boolean; error?: string }) | null = null;
+  try {
+    json = text ? (JSON.parse(text) as T & { ok?: boolean; error?: string }) : null;
+  } catch {
+    // Non-JSON response (e.g. Hostinger 429 HTML page)
+  }
   if (!res.ok || (json && json.ok === false)) {
     throw new Error(json?.error || `HTTP ${res.status}`);
+  }
+  if (!json) {
+    throw new Error(`Invalid response (HTTP ${res.status})`);
   }
   return json;
 }
 
+async function apiGet<T>(action: string): Promise<T> {
+  // No custom headers -> CORS simple request (zero OPTIONS preflight)
+  const res = await fetch(buildUrl(action), {
+    method: 'GET',
+    cache: 'no-store',
+  });
+  return parseApiResponse<T>(res);
+}
+
 async function apiPost<T>(action: string, body: Record<string, unknown>): Promise<T> {
+  // text/plain keeps POST as a CORS simple request (api.php reads raw php://input JSON)
   const res = await fetch(buildUrl(action), {
     method: 'POST',
     cache: 'no-store',
     headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
+      'Content-Type': 'text/plain;charset=UTF-8',
     },
     body: JSON.stringify(body),
   });
-  const json = (await res.json()) as T & { ok?: boolean; error?: string };
-  if (!res.ok || (json && json.ok === false)) {
-    throw new Error(json?.error || `HTTP ${res.status}`);
-  }
-  return json;
+  return parseApiResponse<T>(res);
 }
 
 export async function fetchCloudVersions(): Promise<VersionsCheckResult> {

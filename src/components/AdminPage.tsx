@@ -7,6 +7,7 @@ import {
   Gift,
   Lock,
   Palette,
+  RefreshCw,
   ShieldCheck,
   Trophy,
   Users,
@@ -22,6 +23,7 @@ interface AdminPageProps {
   eventTitle: string;
   pin: string;
   cloudStatus?: CloudStatus;
+  onManualSync?: () => void;
   counts: {
     eligible: number;
     totalParticipants: number;
@@ -51,6 +53,7 @@ export function AdminPage({
   eventTitle,
   pin,
   cloudStatus = 'disabled',
+  onManualSync,
   counts,
   onNavigateToStage,
   children,
@@ -272,6 +275,20 @@ export function AdminPage({
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                     Sinkronisasi Lokal (1 Browser)
                   </span>
+                )}
+                {cloudStatus !== 'disabled' && onManualSync && (
+                  <button
+                    type="button"
+                    onClick={onManualSync}
+                    title="Sinkronkan sekarang"
+                    className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+                  >
+                    <RefreshCw
+                      className={`h-3 w-3 ${
+                        cloudStatus === 'connecting' ? 'animate-spin' : ''
+                      }`}
+                    />
+                  </button>
                 )}
               </div>
               <p className="truncate text-xs font-medium text-slate-500">
