@@ -7,6 +7,7 @@ import {
   Maximize2,
   Minimize2,
   Play,
+  RefreshCw,
   RotateCcw,
   Sparkles,
   Square,
@@ -25,6 +26,7 @@ import type {
 import { maskPhone, pickFairRandomIndex } from '../utils/random';
 import { playRedrawSound, playTick, playWinnerFanfare, unlockAudio } from '../utils/sound';
 import { resolveTheme } from '../utils/themes';
+import type { CloudStatus } from '../utils/cloudSync';
 
 interface StageViewProps {
   participants: Participant[];
@@ -33,6 +35,8 @@ interface StageViewProps {
   activePrize: Prize | undefined;
   activePrizeIndex: number;
   settings: StageSettings;
+  cloudStatus?: CloudStatus;
+  onManualSync?: () => void;
   onSelectPrizeByIndex: (index: number) => void;
   onWinnerConfirmed: (participant: Participant, prize: Prize) => WinnerRecord;
   onRedrawWinner: (winnerId: string) => void;
@@ -49,6 +53,8 @@ export function StageView({
   activePrize,
   activePrizeIndex,
   settings,
+  cloudStatus = 'disabled',
+  onManualSync,
   onSelectPrizeByIndex,
   onWinnerConfirmed,
   onRedrawWinner,
@@ -580,12 +586,33 @@ export function StageView({
         } as React.CSSProperties
       }
     >
-      {/* Floating Top-Right Toolbar (Sound & Fullscreen only — unscaled) */}
+      {/* Floating Top-Right Toolbar (Sync, Sound & Fullscreen — unscaled) */}
       <div
         className={`fixed top-3 right-3 z-40 flex items-center gap-1.5 transition-opacity duration-300 md:top-4 md:right-4 ${
           toolbarIdle ? 'opacity-15 hover:opacity-100' : 'opacity-100'
         }`}
       >
+        {cloudStatus !== 'disabled' && onManualSync && (
+          <button
+            type="button"
+            onClick={onManualSync}
+            title="Sinkronkan data dari server"
+            className="relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-black/35 text-white backdrop-blur-md transition hover:bg-black/55"
+          >
+            <RefreshCw
+              className={`h-4 w-4 ${cloudStatus === 'connecting' ? 'animate-spin' : ''}`}
+            />
+            <span
+              className={`absolute right-1.5 bottom-1.5 h-2 w-2 rounded-full ring-1 ring-black/60 ${
+                cloudStatus === 'connected'
+                  ? 'bg-emerald-400'
+                  : cloudStatus === 'error'
+                    ? 'bg-rose-400'
+                    : 'bg-sky-400'
+              }`}
+            />
+          </button>
+        )}
         <button
           type="button"
           onClick={() => {

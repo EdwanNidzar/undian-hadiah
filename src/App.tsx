@@ -97,7 +97,7 @@ export function App() {
   const hasPendingSaveRef = useRef(false);
   const hasPendingConfigSaveRef = useRef(false);
   const isPollingRef = useRef(false);
-  const pollBackoffMsRef = useRef(6000);
+  const pollBackoffMsRef = useRef(20000);
   const pollTimeoutRef = useRef<number | null>(null);
   const stateRef = useRef<AppState>(state);
   stateRef.current = state;
@@ -181,13 +181,13 @@ export function App() {
       if (!isCloudConfigured || isPollingRef.current) return;
       if (!force) {
         if (document.hidden) return;
-        if (Date.now() - getLastCloudPollAt() < 4500) return;
+        if (Date.now() - getLastCloudPollAt() < 15000) return;
       }
       isPollingRef.current = true;
       markCloudPollNow();
       try {
         const versions = await fetchCloudVersions();
-        pollBackoffMsRef.current = 6000;
+        pollBackoffMsRef.current = 20000;
         setCloudStatus('connected');
         if (!versions.exists) return;
 
@@ -230,9 +230,10 @@ export function App() {
         applyRemoteState(next);
       } catch (err) {
         console.error('[Hostinger API] poll error:', err);
-        pollBackoffMsRef.current = isRateLimitError(err)
-          ? Math.min(30000, Math.max(15000, pollBackoffMsRef.current * 2))
-          : Math.min(30000, pollBackoffMsRef.current * 2);
+        pollBackoffMsRef.current = Math.min(
+          60000,
+          Math.max(30000, pollBackoffMsRef.current * 2)
+        );
         setCloudStatus('error');
       } finally {
         isPollingRef.current = false;
@@ -264,11 +265,11 @@ export function App() {
             // Cloud DB is empty — seed it from current local state
             await seedCloudState(localNormalized ?? stateRef.current);
           }
-          pollBackoffMsRef.current = 6000;
+          pollBackoffMsRef.current = 20000;
           if (alive) setCloudStatus('connected');
         } catch (err) {
           console.error('[Hostinger API] initial sync error:', err);
-          pollBackoffMsRef.current = isRateLimitError(err) ? 15000 : 12000;
+          pollBackoffMsRef.current = isRateLimitError(err) ? 30000 : 20000;
           if (alive) setCloudStatus('error');
         }
       }
@@ -558,6 +559,30 @@ export function App() {
     [mutateState, scheduleCloudConfigSave]
   );
 
+  const handleReplacePrizes = useCallback(
+    (next: Prize[]) => {
+      mutateState((prev) => ({
+        ...prev,
+        prizes: next,
+        activePrizeId: next[0]?.id ?? '',
+      }));
+      scheduleCloudConfigSave();
+    },
+    [mutateState, scheduleCloudConfigSave]
+  );
+
+  const handleAppendPrizes = useCallback(
+    (extra: Prize[]) => {
+      mutateState((prev) => ({
+        ...prev,
+        prizes: [...prev.prizes, ...extra],
+        activePrizeId: prev.activePrizeId || (extra[0]?.id ?? ''),
+      }));
+      scheduleCloudConfigSave();
+    },
+    [mutateState, scheduleCloudConfigSave]
+  );
+
   const handleUpdatePrize = useCallback(
     (updated: Prize) => {
       mutateState((prev) => ({
@@ -682,7 +707,10 @@ export function App() {
               prizes={state.prizes}
               winners={state.winners}
               activePrizeId={state.activePrizeId}
+              isSuperadmin={isSuperadmin}
               onAddPrize={handleAddPrize}
+              onReplacePrizes={handleReplacePrizes}
+              onAppendPrizes={handleAppendPrizes}
               onUpdatePrize={handleUpdatePrize}
               onDeletePrize={handleDeletePrize}
               onReorderPrizes={handleReorderPrizes}
@@ -722,6 +750,8 @@ export function App() {
           activePrize={activePrize}
           activePrizeIndex={activePrizeIndex}
           settings={state.settings}
+          cloudStatus={cloudStatus}
+          onManualSync={() => checkAndSyncCloud(true)}
           onSelectPrizeByIndex={handleSelectPrizeByIndex}
           onWinnerConfirmed={handleWinnerConfirmed}
           onRedrawWinner={handleRedrawWinner}

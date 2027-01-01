@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import type { Participant, WinnerRecord } from '../types';
+import type { Participant, Prize, WinnerRecord } from '../types';
 import { createId } from './random';
 
 export interface ColumnMapping {
@@ -13,6 +13,18 @@ export interface ParsedExcelResult {
   headers: string[];
   rawRows: Record<string, string>[];
   mapping: ColumnMapping;
+}
+
+export interface PrizeColumnMapping {
+  nama: string;
+  jumlah: string;
+}
+
+export interface ParsedPrizesExcelResult {
+  fileName: string;
+  headers: string[];
+  rawRows: Record<string, string>[];
+  mapping: PrizeColumnMapping;
 }
 
 function normalizeHeader(value: string): string {
@@ -192,6 +204,131 @@ export function downloadTemplateExcel(): void {
   ws['!cols'] = [{ wch: 24 }, { wch: 18 }, { wch: 16 }];
   XLSX.utils.book_append_sheet(wb, ws, 'Peserta');
   XLSX.writeFile(wb, 'Template_Peserta_Undian.xlsx');
+}
+
+export async function parsePrizesExcel(file: File): Promise<ParsedPrizesExcelResult> {
+  const buffer = await file.arrayBuffer();
+  const workbook = XLSX.read(buffer, { type: 'array', raw: false });
+  const firstSheetName = workbook.SheetNames[0];
+  if (!firstSheetName) {
+    throw new Error('File Excel tidak memiliki sheet.');
+  }
+
+  const sheet = workbook.Sheets[firstSheetName];
+  const rowsAsMatrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+    header: 1,
+    raw: false,
+    defval: '',
+  });
+
+  if (rowsAsMatrix.length === 0) {
+    throw new Error('Sheet pertama kosong.');
+  }
+
+  const headerRowIndex = rowsAsMatrix.findIndex((row) =>
+    row.some((cell) => String(cell ?? '').trim() !== '')
+  );
+  if (headerRowIndex === -1) {
+    throw new Error('Tidak ditemukan baris header pada file Excel.');
+  }
+
+  const headerRow = rowsAsMatrix[headerRowIndex];
+  const headers = headerRow
+    .map((cell, idx) => String(cell ?? '').trim() || `Kolom_${idx + 1}`)
+    .filter((h, idx) => {
+      if (!h.startsWith('Kolom_')) return true;
+      return rowsAsMatrix.slice(headerRowIndex + 1).some((r) => String(r[idx] ?? '').trim() !== '');
+    });
+
+  const rawRows: Record<string, string>[] = [];
+  for (let r = headerRowIndex + 1; r < rowsAsMatrix.length; r++) {
+    const row = rowsAsMatrix[r];
+    if (!row || row.every((cell) => String(cell ?? '').trim() === '')) continue;
+
+    const record: Record<string, string> = {};
+    headerRow.forEach((cell, cIdx) => {
+      const key = String(cell ?? '').trim() || `Kolom_${cIdx + 1}`;
+      if (headers.includes(key)) {
+        record[key] = String(row[cIdx] ?? '').trim();
+      }
+    });
+    rawRows.push(record);
+  }
+
+  if (rawRows.length === 0) {
+    throw new Error('Tidak ditemukan baris data hadiah di bawah header.');
+  }
+
+  const mapping: PrizeColumnMapping = {
+    nama: findBestHeader(headers, [
+      'namahadiah',
+      'hadiah',
+      'nama',
+      'prize',
+      'item',
+      'barang',
+      'produk',
+      'name',
+    ]),
+    jumlah: findBestHeader(headers, [
+      'jumlahunit',
+      'jumlah',
+      'qty',
+      'quantity',
+      'unit',
+      'stok',
+      'kuota',
+      'total',
+    ]),
+  };
+
+  return {
+    fileName: file.name,
+    headers,
+    rawRows,
+    mapping,
+  };
+}
+
+export function buildPrizesFromMapping(
+  rawRows: Record<string, string>[],
+  mapping: PrizeColumnMapping
+): Prize[] {
+  const result: Prize[] = [];
+
+  rawRows.forEach((row) => {
+    const nama = mapping.nama ? (row[mapping.nama] ?? '').trim() : '';
+    if (!nama) return;
+
+    const qtyRaw = mapping.jumlah ? (row[mapping.jumlah] ?? '').trim() : '';
+    const parsed = parseInt(qtyRaw.replace(/\D/g, ''), 10);
+    const quantity = Number.isFinite(parsed) && parsed > 0 ? Math.min(999, parsed) : 1;
+
+    result.push({
+      id: createId('prize'),
+      name: nama,
+      quantity,
+    });
+  });
+
+  return result;
+}
+
+export function downloadPrizesTemplateExcel(): void {
+  const headers = ['nama', 'jumlah'];
+  const sampleRows = [
+    ['Sepeda Listrik', 2],
+    ['Smart TV 43"', 3],
+    ['Mesin Cuci', 2],
+    ['Rice Cooker', 5],
+    ['Voucher Belanja 100rb', 10],
+  ];
+
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet([headers, ...sampleRows]);
+  ws['!cols'] = [{ wch: 28 }, { wch: 12 }];
+  XLSX.utils.book_append_sheet(wb, ws, 'Hadiah');
+  XLSX.writeFile(wb, 'Template_Hadiah_Undian.xlsx');
 }
 
 function formatDateTime(iso: string): string {

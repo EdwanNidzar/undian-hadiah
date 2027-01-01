@@ -2,15 +2,26 @@ import { useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  CheckCircle2,
+  Download,
   Edit3,
+  FileSpreadsheet,
   Gift,
   ImagePlus,
   Monitor,
   Plus,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import type { Prize, WinnerRecord } from '../../types';
+import {
+  buildPrizesFromMapping,
+  downloadPrizesTemplateExcel,
+  parsePrizesExcel,
+  type ParsedPrizesExcelResult,
+  type PrizeColumnMapping,
+} from '../../utils/excel';
 import { createId } from '../../utils/random';
 import { compressImageFile } from '../../utils/storage';
 
@@ -18,7 +29,10 @@ interface PrizesTabProps {
   prizes: Prize[];
   winners: WinnerRecord[];
   activePrizeId: string;
+  isSuperadmin?: boolean;
   onAddPrize: (prize: Prize) => void;
+  onReplacePrizes: (next: Prize[]) => void;
+  onAppendPrizes: (extra: Prize[]) => void;
   onUpdatePrize: (prize: Prize) => void;
   onDeletePrize: (id: string) => void;
   onReorderPrizes: (next: Prize[]) => void;
@@ -30,7 +44,10 @@ export function PrizesTab({
   prizes,
   winners,
   activePrizeId,
+  isSuperadmin = false,
   onAddPrize,
+  onReplacePrizes,
+  onAppendPrizes,
   onUpdatePrize,
   onDeletePrize,
   onReorderPrizes,
@@ -38,11 +55,53 @@ export function PrizesTab({
   onNotify,
 }: PrizesTabProps) {
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const excelRef = useRef<HTMLInputElement | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [quantity, setQuantity] = useState<number>(1);
   const [imageDataUrl, setImageDataUrl] = useState<string | undefined>(undefined);
   const [isDragging, setIsDragging] = useState(false);
+
+  // Excel import state
+  const [isExcelDragging, setIsExcelDragging] = useState(false);
+  const [pendingImport, setPendingImport] = useState<ParsedPrizesExcelResult | null>(null);
+  const [mapping, setMapping] = useState<PrizeColumnMapping>({ nama: '', jumlah: '' });
+  const [importMode, setImportMode] = useState<'append' | 'replace'>('append');
+
+  const handleExcelSelected = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const parsed = await parsePrizesExcel(file);
+      setPendingImport(parsed);
+      setMapping(parsed.mapping);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Gagal membaca file Excel hadiah.';
+      onNotify(message, 'warning');
+    } finally {
+      if (excelRef.current) excelRef.current.value = '';
+    }
+  };
+
+  const handleConfirmExcelImport = () => {
+    if (!pendingImport) return;
+    if (!mapping.nama) {
+      onNotify('Pilih kolom Nama Hadiah terlebih dahulu.', 'warning');
+      return;
+    }
+    const built = buildPrizesFromMapping(pendingImport.rawRows, mapping);
+    if (built.length === 0) {
+      onNotify('Tidak ada data hadiah valid yang terbaca.', 'warning');
+      return;
+    }
+    if (importMode === 'replace') {
+      onReplacePrizes(built);
+      onNotify(`Berhasil memuat ${built.length} hadiah dari ${pendingImport.fileName}.`, 'success');
+    } else {
+      onAppendPrizes(built);
+      onNotify(`Berhasil menambahkan ${built.length} hadiah baru.`, 'success');
+    }
+    setPendingImport(null);
+  };
 
   const resetForm = () => {
     setEditingId(null);
@@ -130,6 +189,187 @@ export function PrizesTab({
 
   return (
     <div className="space-y-5">
+      {/* Excel Upload Zone for Prizes (Superadmin only) */}
+      {isSuperadmin && (
+        <div className="space-y-3">
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsExcelDragging(true);
+            }}
+            onDragLeave={() => setIsExcelDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsExcelDragging(false);
+              handleExcelSelected(e.dataTransfer.files?.[0]);
+            }}
+            onClick={() => excelRef.current?.click()}
+            className={`group flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-5 text-center transition ${
+              isExcelDragging
+                ? 'border-red-500 bg-red-50'
+                : 'border-slate-300 bg-white hover:border-slate-400 hover:bg-slate-50'
+            }`}
+          >
+            <input
+              ref={excelRef}
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              className="hidden"
+              onChange={(e) => handleExcelSelected(e.target.files?.[0])}
+            />
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700 transition group-hover:scale-105">
+              <FileSpreadsheet className="h-5 w-5" />
+            </div>
+            <p className="mt-2.5 text-sm font-extrabold text-slate-900">
+              Upload Excel Daftar Hadiah
+            </p>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Tarik &amp; lepas file <strong>.xlsx / .xls / .csv</strong> atau klik untuk memilih.
+              Kolom: <code>nama</code>, <code>jumlah</code>. (Foto bisa ditambah per hadiah lewat tombol Edit.)
+            </p>
+            <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-white">
+              <Upload className="h-3.5 w-3.5" />
+              Pilih File Excel Hadiah
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                downloadPrizesTemplateExcel();
+                onNotify('Template_Hadiah_Undian.xlsx diunduh.', 'success');
+              }}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download Template Excel Hadiah
+            </button>
+          </div>
+
+          {pendingImport && (
+            <div className="animate-slide-up rounded-2xl border border-emerald-300 bg-white p-4 shadow-md">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h4 className="flex items-center gap-1.5 text-sm font-extrabold text-slate-900">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                    Konfirmasi Kolom Excel Hadiah ({pendingImport.rawRows.length} baris)
+                  </h4>
+                  <p className="text-xs text-slate-500">{pendingImport.fileName}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPendingImport(null)}
+                  className="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[10px] font-extrabold tracking-wide text-slate-600 uppercase">
+                    Kolom Nama Hadiah
+                  </span>
+                  <select
+                    value={mapping.nama}
+                    onChange={(e) => setMapping((m) => ({ ...m, nama: e.target.value }))}
+                    className="cursor-pointer rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-slate-900"
+                  >
+                    <option value="">-- Tidak dipilih --</option>
+                    {pendingImport.headers.map((h) => (
+                      <option key={h} value={h}>
+                        {h}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-[10px] font-extrabold tracking-wide text-slate-600 uppercase">
+                    Kolom Jumlah Unit
+                  </span>
+                  <select
+                    value={mapping.jumlah}
+                    onChange={(e) => setMapping((m) => ({ ...m, jumlah: e.target.value }))}
+                    className="cursor-pointer rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-slate-900"
+                  >
+                    <option value="">-- Default 1 unit --</option>
+                    {pendingImport.headers.map((h) => (
+                      <option key={h} value={h}>
+                        {h}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="mt-3 overflow-hidden rounded-xl border border-slate-200">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-100 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                    <tr>
+                      <th className="px-3 py-1.5">Nama Hadiah</th>
+                      <th className="px-3 py-1.5">Jumlah Unit</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 bg-white">
+                    {pendingImport.rawRows.slice(0, 3).map((row, idx) => (
+                      <tr key={idx}>
+                        <td className="px-3 py-1.5 font-semibold text-slate-800">
+                          {mapping.nama ? row[mapping.nama] || '-' : '-'}
+                        </td>
+                        <td className="font-mono-num px-3 py-1.5 font-bold text-slate-600">
+                          {mapping.jumlah ? row[mapping.jumlah] || '1' : '1'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-3 text-xs font-semibold text-slate-700">
+                  <label className="flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="radio"
+                      name="prizeImportMode"
+                      checked={importMode === 'append'}
+                      onChange={() => setImportMode('append')}
+                    />
+                    Tambahkan ke daftar
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="radio"
+                      name="prizeImportMode"
+                      checked={importMode === 'replace'}
+                      onChange={() => setImportMode('replace')}
+                    />
+                    Ganti semua hadiah
+                  </label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPendingImport(null)}
+                    className="cursor-pointer rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmExcelImport}
+                    className="cursor-pointer rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700"
+                  >
+                    Import {pendingImport.rawRows.length} Hadiah
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Add / Edit Prize Form */}
       <form
         onSubmit={handleSubmit}
