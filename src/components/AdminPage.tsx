@@ -12,7 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { AdminRole, ControlTab } from '../types';
-import type { CloudStatus } from '../utils/supabase';
+import type { CloudStatus } from '../utils/cloudSync';
 
 interface AdminPageProps {
   role: AdminRole;

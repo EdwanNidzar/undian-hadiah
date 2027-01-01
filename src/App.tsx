@@ -35,15 +35,14 @@ import {
   cloudUpdateParticipantStatus,
   fetchCloudConfig,
   fetchCloudParticipants,
+  fetchCloudVersions,
   fetchCloudWinners,
   fetchFullCloudState,
-  isSupabaseConfigured,
+  isCloudConfigured,
   seedCloudState,
   setCloudErrorHandler,
-  subscribeCloudSync,
   type CloudStatus,
-  type CloudSyncScope,
-} from './utils/supabase';
+} from './utils/cloudSync';
 import { broadcastStateUpdate, subscribeStateUpdates } from './utils/sync';
 
 interface ToastState {
@@ -83,7 +82,7 @@ export function App() {
   const [state, setState] = useState<AppState>(() => createDefaultState());
   const [hydrated, setHydrated] = useState(false);
   const [cloudStatus, setCloudStatus] = useState<CloudStatus>(() =>
-    isSupabaseConfigured ? 'connecting' : 'disabled'
+    isCloudConfigured ? 'connecting' : 'disabled'
   );
   const [localMutationSeq, setLocalMutationSeq] = useState(0);
   const [activeTab, setActiveTab] = useState<ControlTab>('participants');
@@ -94,6 +93,7 @@ export function App() {
   const configSaveTimerRef = useRef<number | null>(null);
   const hasPendingSaveRef = useRef(false);
   const hasPendingConfigSaveRef = useRef(false);
+  const isPollingRef = useRef(false);
   const stateRef = useRef<AppState>(state);
   stateRef.current = state;
 
@@ -133,7 +133,7 @@ export function App() {
 
   // Debounced cloud config save (keeps slider drags smooth across multi-laptop)
   const scheduleCloudConfigSave = useCallback(() => {
-    if (!isSupabaseConfigured) return;
+    if (!isCloudConfigured) return;
     hasPendingConfigSaveRef.current = true;
     if (configSaveTimerRef.current) window.clearTimeout(configSaveTimerRef.current);
     configSaveTimerRef.current = window.setTimeout(() => {
@@ -152,10 +152,13 @@ export function App() {
     []
   );
 
-  // Route Supabase sync errors to toast notifications
+  // Route cloud sync errors to toast notifications
   useEffect(() => {
-    if (!isSupabaseConfigured) return;
-    setCloudErrorHandler((msg) => notify(msg, 'warning'));
+    if (!isCloudConfigured) return;
+    setCloudErrorHandler((msg) => {
+      setCloudStatus('error');
+      notify(msg, 'warning');
+    });
     return () => setCloudErrorHandler(null);
   }, [notify]);
 
@@ -167,63 +170,61 @@ export function App() {
     broadcastStateUpdate(next);
   }, []);
 
-  const refreshFromCloud = useCallback(
-    async (scope: CloudSyncScope, skipConfigIfPending = false) => {
-      if (!isSupabaseConfigured) return;
-      try {
-        if (scope === 'participants') {
-          const participants = await fetchCloudParticipants();
-          const next: AppState = { ...stateRef.current, participants };
-          applyRemoteState(next);
-        } else if (scope === 'draw') {
-          const [participants, winners] = await Promise.all([
-            fetchCloudParticipants(),
-            fetchCloudWinners(),
-          ]);
-          const next: AppState = { ...stateRef.current, participants, winners };
-          applyRemoteState(next);
-        } else if (scope === 'config') {
-          if (skipConfigIfPending && hasPendingConfigSaveRef.current) return;
-          const cfg = await fetchCloudConfig();
-          if (!cfg) return;
-          const mergedSettings: StageSettings = {
-            ...DEFAULT_SETTINGS,
-            ...(cfg.settings ?? {}),
-          };
-          const safePrizes = cfg.prizes;
-          const safeActiveId = safePrizes.some((p) => p.id === cfg.activePrizeId)
-            ? cfg.activePrizeId
-            : (safePrizes[0]?.id ?? '');
-          const next: AppState = {
-            ...stateRef.current,
-            prizes: safePrizes,
-            activePrizeId: safeActiveId,
-            settings: mergedSettings,
-          };
-          applyRemoteState(next);
-        } else {
-          const cloudState = await fetchFullCloudState();
-          const normalized = normalizeSavedState(cloudState);
-          if (!normalized) return;
-          if (skipConfigIfPending && hasPendingConfigSaveRef.current) {
-            const next: AppState = {
-              ...stateRef.current,
-              participants: normalized.participants,
-              winners: normalized.winners,
-            };
-            applyRemoteState(next);
-          } else {
-            applyRemoteState(normalized);
-          }
-        }
-      } catch (err) {
-        console.error(`[Supabase] refresh(${scope}):`, err);
-      }
-    },
-    [applyRemoteState]
-  );
+  // Lightweight version check — only fetches slices whose version actually changed!
+  const checkAndSyncCloud = useCallback(async () => {
+    if (!isCloudConfigured || isPollingRef.current) return;
+    isPollingRef.current = true;
+    try {
+      const versions = await fetchCloudVersions();
+      setCloudStatus('connected');
+      if (!versions.exists) return;
 
-  // Load persisted state from IndexedDB first, then sync with Supabase cloud
+      const needParticipants = versions.participantsChanged;
+      const needWinners = versions.winnersChanged;
+      const needConfig = versions.configChanged && !hasPendingConfigSaveRef.current;
+
+      if (!needParticipants && !needWinners && !needConfig) return;
+
+      const [participants, winners, cfg] = await Promise.all([
+        needParticipants ? fetchCloudParticipants() : Promise.resolve(null),
+        needWinners ? fetchCloudWinners() : Promise.resolve(null),
+        needConfig ? fetchCloudConfig() : Promise.resolve(null),
+      ]);
+
+      let next: AppState = { ...stateRef.current };
+      if (participants !== null) {
+        next = { ...next, participants };
+      }
+      if (winners !== null) {
+        next = { ...next, winners };
+      }
+      if (cfg !== null) {
+        const mergedSettings: StageSettings = {
+          ...DEFAULT_SETTINGS,
+          ...(cfg.settings ?? {}),
+        };
+        const safePrizes = cfg.prizes;
+        const safeActiveId = safePrizes.some((p) => p.id === cfg.activePrizeId)
+          ? cfg.activePrizeId
+          : (safePrizes[0]?.id ?? '');
+        next = {
+          ...next,
+          prizes: safePrizes,
+          activePrizeId: safeActiveId,
+          settings: mergedSettings,
+        };
+      }
+
+      applyRemoteState(next);
+    } catch (err) {
+      console.error('[Hostinger API] poll error:', err);
+      setCloudStatus('error');
+    } finally {
+      isPollingRef.current = false;
+    }
+  }, [applyRemoteState]);
+
+  // Load persisted state from IndexedDB first, then sync with Hostinger MySQL API
   useEffect(() => {
     let alive = true;
     loadAppState().then(async (saved) => {
@@ -234,7 +235,7 @@ export function App() {
         setState(localNormalized);
       }
 
-      if (isSupabaseConfigured) {
+      if (isCloudConfigured) {
         try {
           const cloudRaw = await fetchFullCloudState();
           if (!alive) return;
@@ -245,8 +246,9 @@ export function App() {
             // Cloud DB is empty — seed it from current local state
             await seedCloudState(localNormalized ?? stateRef.current);
           }
+          if (alive) setCloudStatus('connected');
         } catch (err) {
-          console.error('[Supabase] initial sync error:', err);
+          console.error('[Hostinger API] initial sync error:', err);
           if (alive) setCloudStatus('error');
         }
       }
@@ -258,37 +260,27 @@ export function App() {
     };
   }, [applyRemoteState]);
 
-  // Subscribe to Supabase Realtime Broadcast + safety refresh interval & focus/online
+  // Lightweight 2s version polling + focus/online refresh (never re-downloads unchanged images)
   useEffect(() => {
-    if (!isSupabaseConfigured) return;
-
-    const unsubscribe = subscribeCloudSync(
-      (scope) => {
-        refreshFromCloud(scope, true);
-      },
-      (status) => {
-        setCloudStatus(status);
-      }
-    );
+    if (!isCloudConfigured || !hydrated) return;
 
     const intervalId = window.setInterval(() => {
-      refreshFromCloud('all', true);
-    }, 8000);
+      checkAndSyncCloud();
+    }, 2000);
 
     const onFocusOrOnline = () => {
-      refreshFromCloud('all', true);
+      checkAndSyncCloud();
     };
     window.addEventListener('focus', onFocusOrOnline);
     window.addEventListener('online', onFocusOrOnline);
 
     return () => {
-      unsubscribe();
       window.clearInterval(intervalId);
       window.removeEventListener('focus', onFocusOrOnline);
       window.removeEventListener('online', onFocusOrOnline);
       if (configSaveTimerRef.current) window.clearTimeout(configSaveTimerRef.current);
     };
-  }, [refreshFromCloud]);
+  }, [checkAndSyncCloud, hydrated]);
 
   // Subscribe to real-time updates from other tabs (without triggering re-save/broadcast)
   useEffect(() => {
@@ -336,7 +328,7 @@ export function App() {
         broadcastStateUpdate(snapshot);
         hasPendingSaveRef.current = false;
       }
-      if (isSupabaseConfigured && hasPendingConfigSaveRef.current) {
+      if (isCloudConfigured && hasPendingConfigSaveRef.current) {
         const snapshot = stateRef.current;
         hasPendingConfigSaveRef.current = false;
         cloudSaveConfig(snapshot.prizes, snapshot.activePrizeId, snapshot.settings);
